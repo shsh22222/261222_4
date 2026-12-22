@@ -40,7 +40,7 @@ const tests = {
     assert.doesNotMatch(await p.text('name'), /写す/); await p.end();
   },
   async '音・波・文字がずれない／一時停止で全部止まる'() {
-    const p = await page({ data: { ...seen, set: { scene: 'day', ramp: false } } });
+    const p = await page({ data: { ...seen, set: { scene: 'day' } } });
     await p.evaluate(() => document.querySelector('#sea-3').click()); await p.tap('#start');
     await p.waitForFunction(() => window.nagisa.sound.time() !== null, null, { timeout: 5000 });
     await p.jump(4.2); const rows = [];
@@ -56,6 +56,26 @@ const tests = {
     assert.equal(a[0], b[0]); assert.equal(b[1], 'suspended');
     await p.tap('#pause'); await wait(900); const r = await p.evaluate(() => { const { session, sound } = window.nagisa; return [(performance.now() - session.debug.t0) / 1000, sound.time()]; });
     assert.ok(Math.abs(r[0] - r[1]) < .2 && r[0] > a[0] + .3, `再開後 ${r}`); await p.end();
+  },
+  async '数字の1秒は、本当の1秒'() {
+    // 描画の重さに左右されないよう2Dで、壁時計と比べる
+    const flat = () => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); }; };
+    const watch = async (label, go, set = {}, pace = null) => {
+      const p = await page({ init: flat, data: { ...seen, pace, set: { scene: 'day', ...set } } });
+      await p.evaluate(() => { window.ticks = []; new MutationObserver(() => ticks.push([Date.now(), num.textContent, word.textContent])).observe(document.getElementById('num'), { childList: true, characterData: true, subtree: true }); });
+      await go(p); await wait(14800);
+      const t = await p.evaluate(() => ticks), gaps = []; await p.end();
+      for (let i = 1; i < t.length; i++) if (t[i - 1][1] && t[i][1] && +t[i][1] < +t[i - 1][1]) gaps.push(t[i][0] - t[i - 1][0]);
+      return { label, gaps, seq: t.map(x => x[1]).join('') };
+    };
+    const all = await Promise.all([
+      watch('そのまま', async p => { await p.evaluate(() => document.querySelector('#sea-1').click()); await p.tap('#start'); }),
+      watch('いますぐ', p => p.tap('#sos')),
+      watch('慣らし', async p => { await p.evaluate(() => document.querySelector('#sea-1').click()); await p.tap('#start'); }, { warm: true }, { in: 2.3, out: 3.1, rate: 11.1 }),
+    ]);
+    for (const r of all) if (process.env.SHOW) console.log(`     ${r.label} 表示 ${r.seq} 間隔ms ${r.gaps.join(' ')}`);
+    for (const r of all) { assert.ok(r.gaps.length >= 5, r.label + ' 数字が足りない'); for (const g of r.gaps) assert.ok(Math.abs(g - 1000) < 120, `${r.label}: 1秒のはずが${g}ミリ秒`); }
+    assert.match(all[0].seq, /^4321654321/, '表示どおり4で吸い、6で吐く'); assert.match(all[2].seq, /^2132/, '慣らしは写した長さに近い2秒と3秒から')
   },
   async '数息観：九回ふれて、十で長押し'() {
     const p = await page({ data: { ...seen, set: { scene: 'day' } } });
@@ -145,5 +165,8 @@ const tests = {
 const want = process.argv.slice(2), queue = Object.entries(tests).filter(([n]) => !want.length || want.some(w => n.includes(w))); let bad = 0;
 // 4コアなら4本並べても描画が詰まらない。長いものから先に始めて待ち時間を減らす
 const slow = ['戻る', 'はじめて', '横に', '音・波']; queue.sort((a, b) => slow.some(w => b[0].startsWith(w)) - slow.some(w => a[0].startsWith(w)));
-await Promise.all([0, 1, 2, 3].map(async () => { for (let j; (j = queue.shift());) { const t = Date.now(); try { await j[1](); console.log(`ok   ${j[0]} (${((Date.now() - t) / 1000).toFixed(1)}秒)`); } catch (e) { bad++; console.log(`FAIL ${j[0]}\n     ${e.message.split('\n').slice(0, 8).join('\n     ')}`); } } }));
+// 時間を測るテストは、ほかの描画に邪魔されないよう最後に単独で走らせる
+const alone = queue.filter(([n]) => n.startsWith('数字の1秒')), pool = queue.filter(q => !alone.includes(q));
+const run = async list => { for (let j; (j = list.shift());) { const t = Date.now(); try { await j[1](); console.log(`ok   ${j[0]} (${((Date.now() - t) / 1000).toFixed(1)}秒)`); } catch (e) { bad++; console.log(`FAIL ${j[0]}\n     ${e.message.split('\n').slice(0, 8).join('\n     ')}`); } } };
+await Promise.all([0, 1, 2, 3].map(() => run(pool))); await run(alone);
 await browser.close(); srv.close(); process.exit(bad ? 1 : 0);

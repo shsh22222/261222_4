@@ -18,9 +18,10 @@ export const withoutHolds = steps => steps.filter(p => p.k !== 'hold' && p.k !==
 /**
  * ひと呼吸の各区間が、開始から t 秒の時点でどれだけの長さになるか。
  * pace（本人の普段の呼吸 {in, out}）があればそこから、なければ目標の75%から始めて、目標まで伸ばす。
+ * 途中の長さは1秒単位に丸める。数字の1秒は、いつでも本当の1秒でなければならない。
  */
 function stretch(steps, u, pace) {
-  const e = ease(u);
+  const e = ease(u), whole = (v, sec) => Math.min(sec, Math.max(1, Math.round(v)));
   if (pace) {
     const ins = steps.filter(p => p.k === 'in'), inSum = cycleOf(ins);
     const outSum = steps.filter(p => p.k === 'out').reduce((s, p) => s + p.sec, 0);
@@ -28,17 +29,17 @@ function stretch(steps, u, pace) {
       const share = p.k === 'in' ? pace.in * p.sec / inSum
         : p.k === 'out' ? pace.out * p.sec / outSum
         : p.sec * clamp((pace.in + pace.out) / (inSum + outSum), .4, 1);
-      return lerp(Math.min(p.sec, Math.max(share, p.sec * .35)), p.sec, e);
+      return whole(lerp(Math.min(p.sec, share), p.sec, e), p.sec);
     });
   }
-  return steps.map(p => p.sec * lerp(.75, 1, e));
+  return steps.map(p => whole(p.sec * lerp(.75, 1, e), p.sec));
 }
 
 /** 呼吸法の時間割。必ず「吐く」の終わりで終わる。 */
-export function buildBreath(steps, minutes, { ramp = true, pace = null, lead = LEAD } = {}) {
+export function buildBreath(steps, minutes, { ramp = false, pace = null, lead = LEAD } = {}) {
   const target = minutes * 60;
   const rampSec = Math.min(120, target * .4);
-  const segs = [{ k: 'ready', t0: 0, t1: lead, from: 0, to: 0, beats: 0, cycle: -1 }];
+  const segs = [{ k: 'ready', t0: 0, t1: lead, from: 0, to: 0, cycle: -1 }];
   let t = lead, cycle = 0;
   for (;;) {
     const u = ramp ? (t - lead) / rampSec : 1;
@@ -49,12 +50,12 @@ export function buildBreath(steps, minutes, { ramp = true, pace = null, lead = L
     let level = 0;
     steps.forEach((p, i) => {
       const to = p.k === 'in' ? (p.to ?? 1) : p.k === 'out' ? 0 : level;
-      segs.push({ k: p.k, t0: t, t1: t + secs[i], from: level, to, beats: p.sec, cycle, second: !!p.second });
+      segs.push({ k: p.k, t0: t, t1: t + secs[i], from: level, to, count: secs[i] >= 2, cycle, second: !!p.second });
       t += secs[i]; level = to;
     });
     cycle++;
   }
-  segs.push({ k: 'end', t0: t, t1: t + TAIL, from: 0, to: 0, beats: 0, cycle });
+  segs.push({ k: 'end', t0: t, t1: t + TAIL, from: 0, to: 0, cycle });
   return { segs, total: t + TAIL, breaths: cycle };
 }
 
@@ -72,7 +73,7 @@ export function rng(seed) {
 /** 瞑想のあいだの、合わせなくてよい波。長さも高さもそろわない。 */
 export function buildFree(minutes, seed = 1, lead = LEAD) {
   const r = rng(seed), target = minutes * 60;
-  const segs = [{ k: 'ready', t0: 0, t1: lead, from: 0, to: .12, beats: 0, cycle: -1 }];
+  const segs = [{ k: 'ready', t0: 0, t1: lead, from: 0, to: .12, cycle: -1 }];
   let t = lead, level = .12, cycle = 0;
   for (let last = false; !last; cycle++) {
     const hi = lerp(.42, .72, r()), lo = lerp(.06, .2, r());
@@ -80,11 +81,11 @@ export function buildFree(minutes, seed = 1, lead = LEAD) {
     // 残りが半端になるなら、この波を伸び縮みさせて指定時間ちょうどで引かせる
     const left = lead + target - t;
     if (left - up - down < 8) { last = true; const s = left / (up + down); up *= s; down *= s; }
-    segs.push({ k: 'free', t0: t, t1: t + up, from: level, to: hi, beats: 0, cycle });
-    segs.push({ k: 'free', t0: t + up, t1: t + up + down, from: hi, to: lo, beats: 0, cycle });
+    segs.push({ k: 'free', t0: t, t1: t + up, from: level, to: hi, cycle });
+    segs.push({ k: 'free', t0: t + up, t1: t + up + down, from: hi, to: lo, cycle });
     t += up + down; level = lo;
   }
-  segs.push({ k: 'end', t0: t, t1: t + TAIL, from: level, to: 0, beats: 0, cycle });
+  segs.push({ k: 'end', t0: t, t1: t + TAIL, from: level, to: 0, cycle });
   return { segs, total: t + TAIL, breaths: 0 };
 }
 
@@ -97,8 +98,8 @@ export function segAt(segs, t, hint = 0) {
 }
 export const progress = (s, t) => clamp((t - s.t0) / Math.max(.001, s.t1 - s.t0), 0, 1);
 export const levelAt = (s, t) => lerp(s.from, s.to, ease(progress(s, t)));
-/** 残りの拍。慣らし中でも「4・3・2・1」のまま、拍の速さだけが変わる。 */
-export const countAt = (s, t) => Math.max(1, Math.ceil((1 - progress(s, t)) * s.beats - 1e-6));
+/** 残りの秒数。4.5秒なら、はじめの「4」だけを1.5秒出して、あとは1秒ずつ下げる。 */
+export const countAt = (s, t) => clamp(Math.ceil(s.t1 - t - 1e-6), 1, Math.max(1, Math.floor(s.t1 - s.t0 + 1e-6)));
 
 /** 案内文を、長さに応じて瞑想時間に割りつける。lines: [文, 余白の重み] */
 export function placeLines(lines, minutes, lead = LEAD) {

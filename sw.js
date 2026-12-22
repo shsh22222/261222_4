@@ -1,6 +1,6 @@
 // オフラインでも開けるように、アプリ一式を端末に置く。
 // ファイルを変えて公開するときは VERSION を上げる。
-const VERSION = 'nagisa-1';
+const VERSION = 'nagisa-2';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/main.js', 'js/engine.js', 'js/data.js', 'js/store.js', 'js/ui.js', 'js/shore.js', 'js/sound.js', 'js/session.js', 'js/pages.js',
   'fonts/antique.woff2', 'fonts/kaku-500.woff2', 'fonts/kaku-700.woff2',

@@ -67,7 +67,7 @@ export function createSession({ shore, sound, onclose }) {
   function heard() {
     const pace = E.paceFrom(s.got); state().pace = { in: +pace.in.toFixed(2), out: +pace.out.toFixed(2), rate: +pace.rate.toFixed(1), at: new Date().toISOString() }; save();
     s.first = pace.rate; s.mode = 'told'; $('skip').hidden = true; buzz([20, 60, 20]);
-    word(`1分に ${pace.rate.toFixed(1)}回`, true); text('num', ''); text('line', pace.rate > 60 / E.cycleOf(s.steps) + .5 ? 'この速さから、少しずつゆっくりにします' : 'もう十分ゆっくりです。このまま続けましょう');
+    word(`1分に ${pace.rate.toFixed(1)}回`, true); text('num', ''); text('line', pace.rate > 60 / E.cycleOf(s.steps) + .5 ? 'この速さから、1秒ずつ長くしていきます' : 'もう十分ゆっくりです。このまま続けましょう');
     text('say', `あなたの呼吸は1分に${pace.rate.toFixed(1)}回です。`);
     const me = s; setTimeout(() => { if (s === me && s.mode === 'told') beginRun(pace); }, 4200);
   }
@@ -82,7 +82,7 @@ export function createSession({ shore, sound, onclose }) {
       if (set.bell && p.kind === 'sit' && min >= 5) { const every = min >= 20 ? 10 : min >= 10 ? 5 : 2.5; s.plan.bells = []; for (let m = every; m < min - .5; m += every) s.plan.bells.push(E.LEAD + m * 60); }
     } else {
       const known = pace ?? (state().pace && { in: state().pace.in, out: state().pace.out });
-      s.plan = E.buildBreath(s.steps, min, { ramp: !!pace || set.ramp, pace: known });
+      s.plan = E.buildBreath(s.steps, min, { ramp: !!pace || set.warm, pace: known });
     }
     s.t0 = performance.now(); s.at = 0; s.i = 0; s.seen = -1; controls(5200);
     if (sound.running) sound.play(s.plan, 0);
@@ -125,7 +125,7 @@ export function createSession({ shore, sound, onclose }) {
     const u = E.clamp(t / total, 0, 1);
     // 練習が進むほど、海が凪いでいく
     shore.set({ level: E.levelAt(seg, t), rough: E.lerp(s.rough, .04, E.ease(Math.min(1, u * 1.15))) });
-    if (seg.beats) text('num', state().set.count && seg.beats >= 2 ? String(E.countAt(seg, t)) : '');
+    if (!s.p.kind) text('num', seg.count && state().set.count ? String(E.countAt(seg, t)) : '');
     if (s.lines) line(t);
     const left = Math.max(0, segs.at(-1).t0 - t); text('left', `のこり ${clock(Math.ceil(Math.min(left, segs.at(-1).t0 - E.LEAD)))}`);
     if (!s.paused && now > hideAt && !view.classList.contains('calm')) { view.classList.add('calm'); shore.set({ quiet: s.p.kind === 'count' ? .22 : 0 }); if (s.dim) $('shade').style.opacity = .93; }

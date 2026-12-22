@@ -21,7 +21,7 @@ test('時間割は途切れず、水位も連続している', () => {
 
 test('終わる時刻は、選んだ長さから半呼吸以内', () => {
   for (const p of paced) for (const m of p.mins) {
-    const { total } = E.buildBreath(p.steps, m);
+    const { total } = E.buildBreath(p.steps, m, { ramp: true });
     const body = total - E.LEAD - E.TAIL;
     assert.ok(Math.abs(body - m * 60) <= E.cycleOf(p.steps) / 2 + 1e-6, `${p.id} ${m}分 → ${body}`);
   }
@@ -29,7 +29,7 @@ test('終わる時刻は、選んだ長さから半呼吸以内', () => {
 
 test('慣らしは短い呼吸から始まり、目標の長さに届く', () => {
   const even = BREATHS.find(p => p.id === 'even');
-  const { segs } = E.buildBreath(even.steps, 5, { pace: { in: 1.8, out: 2.2 } });
+  const { segs } = E.buildBreath(even.steps, 5, { ramp: true, pace: { in: 1.8, out: 2.2 } });
   const len = s => s.t1 - s.t0, ins = segs.filter(s => s.k === 'in');
   assert.ok(len(ins[0]) < 2.2);
   assert.ok(Math.abs(len(ins.at(-1)) - 5) < 1e-6);
@@ -37,7 +37,7 @@ test('慣らしは短い呼吸から始まり、目標の長さに届く', () =>
 });
 
 test('もともとゆっくりな人を急がせない・目標より長くしない', () => {
-  const { segs } = E.buildBreath(BREATHS[1].steps, 3, { pace: { in: 9, out: 12 } });
+  const { segs } = E.buildBreath(BREATHS[1].steps, 3, { ramp: true, pace: { in: 9, out: 12 } });
   for (const s of segs.filter(s => s.k === 'in')) assert.ok(Math.abs(s.t1 - s.t0 - 4) < 1e-9);
 });
 
@@ -46,11 +46,22 @@ test('止めない設定では「止める」が消える', () => {
   assert.deepEqual(E.withoutHolds(box.steps).map(s => s.k), ['in', 'out']);
 });
 
-test('数字は拍の数から1まで下がる', () => {
-  const s = { t0: 0, t1: 3, beats: 4 };
-  assert.equal(E.countAt(s, 0), 4);
-  assert.equal(E.countAt(s, 2.99), 1);
-  assert.equal(E.countAt(s, 3), 1);
+test('数字は本当の秒数。どの設定でも1秒に1つずつ下がる', () => {
+  for (const p of paced) for (const ramp of [true, false]) for (const pace of [null, { in: 1.6, out: 2.1 }, { in: 2.3, out: 3.1 }]) {
+    for (const s of E.buildBreath(p.steps, 3, { ramp, pace }).segs.filter(s => s.cycle >= 0 && s.k !== 'end')) {
+      const len = s.t1 - s.t0; assert.ok(Math.abs(len - Math.round(len)) < 1e-6, `${p.id} ${len}秒`);
+      for (let i = 0; i < Math.round(len); i++) assert.equal(E.countAt(s, s.t0 + i + .5), Math.round(len) - i);
+    }
+  }
+});
+
+test('何も設定しなければ、一回目から書いてあるとおりの長さ', () => {
+  for (const p of paced) { const { segs } = E.buildBreath(p.steps, 3); p.steps.forEach((q, i) => assert.ok(Math.abs(segs[i + 1].t1 - segs[i + 1].t0 - q.sec) < 1e-9)); }
+});
+
+test('4.5秒のときは、はじめの数字だけ長く出す', () => {
+  const s = { t0: 0, t1: 4.5 };
+  assert.deepEqual([0, 1.4, 1.6, 2.6, 3.6, 4.5].map(t => E.countAt(s, t)), [4, 4, 3, 2, 1, 1]);
 });
 
 test('自由な波は指定時間ちょうどで終わる', () => {

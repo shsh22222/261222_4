@@ -64,7 +64,7 @@ export function createPages({ sound, begin, rescene, refresh }) {
     open(`<div class="scr"><h2 id="sheetname">${esc(p.name)}</h2><p>${esc(p.shape)}</p>${p.steps ? curve(p) : ''}
       <div class="chips" id="sheetmins" role="radiogroup" aria-label="長さ">${minChips('sm', p.mins, min)}</div>
       <h3>やり方</h3><ol class="steps">${p.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol>
-      ${p.steps ? `<h3>はじめ方</h3>${sw('listen', st.set.listen, '自分の呼吸を写してから始める', '四回だけ指で波を動かし、その速さから入ります')}${holds ? sw('holds', !st.set.holds, '息を止めない形にする', '妊娠中の方、息を止めると苦しい方に') : ''}` : ''}
+      ${p.steps ? `<h3>はじめ方</h3>${sw('listen', st.set.listen, '自分の呼吸を写してから始める', '四回だけ指で波を動かし、その長さから1秒ずつ伸ばします')}${holds ? sw('holds', !st.set.holds, '息を止めない形にする', '妊娠中の方、息を止めると苦しい方に') : ''}` : ''}
       ${p.why ? `<h3>しくみと出典</h3><p>${esc(p.why)}</p><p class="src"><a href="${p.src[1]}" target="_blank" rel="noopener">${esc(p.src[0])}</a></p>` : ''}
       ${p.custom ? `<div class="rows" style="margin-top:22px"><button class="ghost" type="button" id="edit">長さを直す</button><button class="ghost" type="button" id="drop">消す</button></div>` : ''}</div>${go(p, min)}`);
     $('sheetmins').onchange = e => { min = +e.target.value; st.min[p.id] = min; save(); $('sheetgo').firstChild.textContent = min; refresh(); };
@@ -142,7 +142,7 @@ export function createPages({ sound, begin, rescene, refresh }) {
       <h3>音</h3>${[['wave', '波'], ['tone', '和音'], ['bell', 'おりん'], ['rain', '雨'], ['bugs', '鈴虫']].map(([k, l]) => `<div class="sl"><label for="mix-${k}">${l}</label><input type="range" id="mix-${k}" min="0" max="1" step=".05" value="${set.mix[k]}" style="--v:${set.mix[k] * 100}%"></div>`).join('')}
       ${sw('o-mute', !set.mute, '音を鳴らす')}
       <h3>声の案内</h3>${seg('o-voice', [['off', 'なし'], ['guide', '瞑想だけ'], ['all', '呼吸の合図も']], set.voice)}${voice.ok ? '' : '<p class="src">この端末に日本語の声が見つからないときは、文字だけで案内します。</p>'}
-      <h3>練習</h3>${sw('o-ramp', set.ramp, '少しずつゆっくりにする', 'はじめは短い呼吸から入り、目標の長さへ伸ばします')}${sw('o-count', set.count, '数字を出す')}${sw('o-holds', set.holds, '息を止める呼吸をふくめる', '妊娠中の方、息を止めると苦しい方は切ってください')}${sw('o-bell', set.bell, 'ただ座るとき、途中でおりんを鳴らす')}${navigator.vibrate ? sw('o-haptic', set.haptic, '振動で知らせる', '目を閉じたままでも、吸う・吐くがわかります') : ''}
+      <h3>練習</h3>${sw('o-warm', set.warm, '短い呼吸から始める', 'はじめの何回かを短くし、1秒ずつ伸ばして目標の長さへ')}${sw('o-count', set.count, '数字を出す')}${sw('o-holds', set.holds, '息を止める呼吸をふくめる', '妊娠中の方、息を止めると苦しい方は切ってください')}${sw('o-bell', set.bell, 'ただ座るとき、途中でおりんを鳴らす')}${navigator.vibrate ? sw('o-haptic', set.haptic, '振動で知らせる', '目を閉じたままでも、吸う・吐くがわかります') : ''}
       ${st.pace ? `<p style="margin-top:10px">写した呼吸は1分に${st.pace.rate}回。<button class="ghost" type="button" id="o-pace">忘れる</button></p>` : ''}
       <h3>景色</h3>${seg('o-scene', [['auto', '時刻に合わせる'], ['dawn', '朝'], ['day', '昼'], ['dusk', '夕'], ['night', '夜']], set.scene)}
       ${framed ? '' : `<h3>毎日の合図</h3><p>スマホのカレンダーに、毎日の予定として入れます。</p><div class="rows" style="margin-top:8px"><input class="field" type="time" id="o-remind" aria-label="合図の時刻" value="${esc(set.remind)}"><button class="ghost" type="button" id="o-ics">カレンダーに入れる</button></div>
@@ -159,7 +159,7 @@ export function createPages({ sound, begin, rescene, refresh }) {
       if (!demo) { demo = true; if (await sound.unlock() && options.open) { sound.play({ ...E.buildBreath(BREATHS[1].steps, 3, { ramp: false }), }, E.LEAD); } }
     };
     const on = (id, f) => { const el = $(id); if (el) el.onchange = e => { f(e.target.checked); save(); }; };
-    on('o-mute', v => { set.mute = !v; sound.setMix(set.mix, set.mute); }); on('o-ramp', v => set.ramp = v); on('o-count', v => set.count = v); on('o-holds', v => set.holds = v); on('o-bell', v => set.bell = v);
+    on('o-mute', v => { set.mute = !v; sound.setMix(set.mix, set.mute); }); on('o-warm', v => set.warm = v); on('o-count', v => set.count = v); on('o-holds', v => set.holds = v); on('o-bell', v => set.bell = v);
     on('o-haptic', v => { set.haptic = v; if (v) navigator.vibrate(40); });
     options.querySelectorAll('[name=o-voice]').forEach(r => r.onchange = () => { set.voice = r.value; save(); if (r.value !== 'off') voice.say('吸って、吐いて'); });
     options.querySelectorAll('[name=o-scene]').forEach(r => r.onchange = () => { set.scene = r.value; save(); rescene(); });

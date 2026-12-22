@@ -7,7 +7,7 @@ const blank = () => ({
   course: [],         // 終えた日の番号
   pace: null,         // {in, out, rate, at}
   set: {
-    scene: 'auto', count: true, ramp: true, holds: true, haptic: true, listen: false, bell: true,
+    scene: 'auto', count: true, warm: false, holds: true, haptic: true, listen: false, bell: true,
     voice: 'guide',   // off | guide | all
     mix: { wave: .8, tone: .35, bell: .55, rain: 0, bugs: 0 }, mute: false, remind: '21:30',
   },
