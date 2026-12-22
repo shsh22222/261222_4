@@ -1,0 +1,24 @@
+{
+  "id": "./",
+  "name": "渚 呼吸と瞑想",
+  "short_name": "渚",
+  "description": "吸うと波が寄せ、吐くと引いていく。呼吸とマインドフルネスのアプリ。",
+  "lang": "ja",
+  "dir": "ltr",
+  "start_url": "./#now",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3e5c9",
+  "theme_color": "#efe0c0",
+  "categories": ["health", "lifestyle", "wellness"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "いますぐ落ち着く", "short_name": "落ち着く", "url": "./#sos", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "練習をえらぶ", "short_name": "えらぶ", "url": "./#choose", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

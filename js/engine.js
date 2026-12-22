@@ -1,0 +1,170 @@
+// 呼吸の時間割をつくる純粋関数。画面にも音にも依存しない。
+// 時間割は「区間」の配列で、波の映像・音・振動・文字がすべて同じ配列を読む。
+
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export const lerp = (a, b, u) => a + (b - a) * u;
+/** 潮のように、折り返しで止まる動き */
+export const ease = u => .5 - .5 * Math.cos(Math.PI * clamp(u, 0, 1));
+
+export const LEAD = 4;   // はじめの準備（秒）
+export const TAIL = 6;   // おわりの余韻（秒）
+
+export const cycleOf = steps => steps.reduce((s, p) => s + p.sec, 0);
+export const rateOf = steps => 60 / cycleOf(steps);
+
+/** 「止める」を除いた形にする（妊娠中・息苦しいときなど） */
+export const withoutHolds = steps => steps.filter(p => p.k !== 'hold' && p.k !== 'rest');
+
+/**
+ * ひと呼吸の各区間が、開始から t 秒の時点でどれだけの長さになるか。
+ * pace（本人の普段の呼吸 {in, out}）があればそこから、なければ目標の75%から始めて、目標まで伸ばす。
+ */
+function stretch(steps, u, pace) {
+  const e = ease(u);
+  if (pace) {
+    const ins = steps.filter(p => p.k === 'in'), inSum = cycleOf(ins);
+    const outSum = steps.filter(p => p.k === 'out').reduce((s, p) => s + p.sec, 0);
+    return steps.map(p => {
+      const share = p.k === 'in' ? pace.in * p.sec / inSum
+        : p.k === 'out' ? pace.out * p.sec / outSum
+        : p.sec * clamp((pace.in + pace.out) / (inSum + outSum), .4, 1);
+      return lerp(Math.min(p.sec, Math.max(share, p.sec * .35)), p.sec, e);
+    });
+  }
+  return steps.map(p => p.sec * lerp(.75, 1, e));
+}
+
+/** 呼吸法の時間割。必ず「吐く」の終わりで終わる。 */
+export function buildBreath(steps, minutes, { ramp = true, pace = null, lead = LEAD } = {}) {
+  const target = minutes * 60;
+  const rampSec = Math.min(120, target * .4);
+  const segs = [{ k: 'ready', t0: 0, t1: lead, from: 0, to: 0, beats: 0, cycle: -1 }];
+  let t = lead, cycle = 0;
+  for (;;) {
+    const u = ramp ? (t - lead) / rampSec : 1;
+    const secs = stretch(steps, u, ramp ? pace : null);
+    const len = secs.reduce((a, b) => a + b, 0);
+    // もう一呼吸いれるより、ここで終える方が目標時間に近ければ終える
+    if (cycle > 0 && t - lead + len / 2 > target) break;
+    let level = 0;
+    steps.forEach((p, i) => {
+      const to = p.k === 'in' ? (p.to ?? 1) : p.k === 'out' ? 0 : level;
+      segs.push({ k: p.k, t0: t, t1: t + secs[i], from: level, to, beats: p.sec, cycle, second: !!p.second });
+      t += secs[i]; level = to;
+    });
+    cycle++;
+  }
+  segs.push({ k: 'end', t0: t, t1: t + TAIL, from: 0, to: 0, beats: 0, cycle });
+  return { segs, total: t + TAIL, breaths: cycle };
+}
+
+/** 決まった種から同じ列を出す乱数（mulberry32） */
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/** 瞑想のあいだの、合わせなくてよい波。長さも高さもそろわない。 */
+export function buildFree(minutes, seed = 1, lead = LEAD) {
+  const r = rng(seed), target = minutes * 60;
+  const segs = [{ k: 'ready', t0: 0, t1: lead, from: 0, to: .12, beats: 0, cycle: -1 }];
+  let t = lead, level = .12, cycle = 0;
+  for (let last = false; !last; cycle++) {
+    const hi = lerp(.42, .72, r()), lo = lerp(.06, .2, r());
+    let up = lerp(3.6, 5.4, r()), down = lerp(5.4, 8.4, r());
+    // 残りが半端になるなら、この波を伸び縮みさせて指定時間ちょうどで引かせる
+    const left = lead + target - t;
+    if (left - up - down < 8) { last = true; const s = left / (up + down); up *= s; down *= s; }
+    segs.push({ k: 'free', t0: t, t1: t + up, from: level, to: hi, beats: 0, cycle });
+    segs.push({ k: 'free', t0: t + up, t1: t + up + down, from: hi, to: lo, beats: 0, cycle });
+    t += up + down; level = lo;
+  }
+  segs.push({ k: 'end', t0: t, t1: t + TAIL, from: level, to: 0, beats: 0, cycle });
+  return { segs, total: t + TAIL, breaths: 0 };
+}
+
+/** t秒の時点の区間。前回の位置から探すので毎フレーム呼んでも軽い。 */
+export function segAt(segs, t, hint = 0) {
+  let i = clamp(hint, 0, segs.length - 1);
+  while (i > 0 && t < segs[i].t0) i--;
+  while (i < segs.length - 1 && t >= segs[i].t1) i++;
+  return i;
+}
+export const progress = (s, t) => clamp((t - s.t0) / Math.max(.001, s.t1 - s.t0), 0, 1);
+export const levelAt = (s, t) => lerp(s.from, s.to, ease(progress(s, t)));
+/** 残りの拍。慣らし中でも「4・3・2・1」のまま、拍の速さだけが変わる。 */
+export const countAt = (s, t) => Math.max(1, Math.ceil((1 - progress(s, t)) * s.beats - 1e-6));
+
+/** 案内文を、長さに応じて瞑想時間に割りつける。lines: [文, 余白の重み] */
+export function placeLines(lines, minutes, lead = LEAD) {
+  const total = minutes * 60 - 12;
+  const read = lines.map(([s]) => 2.5 + s.length * .19);          // 読み上げにかかる目安
+  const rest = Math.max(0, total - read.reduce((a, b) => a + b, 0));
+  const w = lines.reduce((a, l) => a + l[1], 0);
+  let t = lead + 1;
+  return lines.map(([text, weight], i) => {
+    const t0 = t;
+    t += read[i] + rest * weight / w;
+    return { text, t0, t1: t };
+  });
+}
+
+/** 画面を押した長さから、普段の呼吸を求める。最初の一回は様子見なので捨てる。 */
+export function paceFrom(breaths) {
+  const use = breaths.length > 2 ? breaths.slice(1) : breaths;
+  if (!use.length) return null;
+  const med = k => { const a = use.map(b => b[k]).sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+  const p = { in: clamp(med('in'), .8, 12), out: clamp(med('out'), .8, 15) };
+  return { ...p, rate: 60 / (p.in + p.out) };
+}
+
+/** 数息観のふりかえり。taps: 'tap' | 'ten' | 'lost' の列 */
+export function scoreCounting(events) {
+  const sets = []; let n = 0;
+  for (const e of events) {
+    if (e === 'tap') n++;
+    else if (e === 'ten') { sets.push({ n: n + 1, ok: n === 9, back: false }); n = 0; }
+    else { sets.push({ n, ok: false, back: true }); n = 0; }
+  }
+  return { sets, ok: sets.filter(s => s.ok).length, back: sets.filter(s => s.back).length, rest: n };
+}
+
+/** 月齢の見た目。f=0で新月、1で満月。明るい側のSVGパスを返す。 */
+export function moonPath(f, r) {
+  f = clamp(f, 0, 1);
+  if (f <= 0) return '';
+  if (f >= 1) return `M0 ${-r}A${r} ${r} 0 1 1 0 ${r}A${r} ${r} 0 1 1 0 ${-r}Z`;
+  const rx = Math.abs(1 - 2 * f) * r;
+  return `M0 ${-r}A${r} ${r} 0 0 1 0 ${r}A${rx.toFixed(2)} ${r} 0 0 ${f < .5 ? 0 : 1} 0 ${-r}Z`;
+}
+
+/** 呼吸の形（吸う・止める・吐く）を波の線にする。w幅に cycles 回分。 */
+export function breathCurve(steps, w, h, cycles = 2, n = 24) {
+  const cyc = cycleOf(steps), pts = [];
+  for (let c = 0; c < cycles; c++) {
+    let t = 0, level = 0;
+    for (const p of steps) {
+      const to = p.k === 'in' ? (p.to ?? 1) : p.k === 'out' ? 0 : level;
+      const m = p.k === 'hold' || p.k === 'rest' ? 1 : n;
+      for (let i = 0; i < m; i++) {
+        const u = i / m;
+        pts.push([(c * cyc + t + p.sec * u) / (cyc * cycles) * w, h - lerp(level, to, ease(u)) * h]);
+      }
+      t += p.sec; level = to;
+    }
+  }
+  pts.push([w, h]);
+  return pts;
+}
+export const toPath = pts => 'M' + pts.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join('L');
+
+/** 端末の現地日付 YYYY-MM-DD */
+export const dayKey = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export const sceneAt = h => h >= 5 && h < 9 ? 'dawn' : h >= 9 && h < 16 ? 'day' : h >= 16 && h < 19 ? 'dusk' : 'night';
