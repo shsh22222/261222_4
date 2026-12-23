@@ -167,6 +167,22 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 #spot{position:absolute;left:50%;translate:-50% 0;bottom:calc(var(--b) + 128px);width:116px;height:116px;border-radius:50%;display:grid;place-items:center;pointer-events:none;color:#fff;font-weight:700;background:var(--deep);box-shadow:0 0 0 2px #fff,0 0 0 9px #ffffff40;animation:call 2.6s infinite}
 @keyframes call{50%{box-shadow:0 0 0 2px #fff,0 0 0 20px #ffffff1a}}
 #skip{position:absolute;left:50%;translate:-50% 0;bottom:calc(var(--b) + 34px);min-height:48px;padding:0 18px;color:#fff;font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+#tally{position:absolute;inset:calc(var(--t) + 90px) var(--gut) auto;max-width:420px;margin:0 auto;display:grid;gap:14px;justify-items:center;color:var(--ink)}
+#tally[hidden]{display:none}
+#tally label{font:400 26px/1.4 var(--display);text-align:center}
+#tally input{width:140px;height:76px;border:0;border-radius:20px;background:#fff;color:#12343c;font:400 40px/1 var(--display);text-align:center}
+#tally .main{flex:none;width:100%}#tally .ghost{background:var(--deep)}
+#session.asking .tools{visibility:hidden}
+/* 深く測った結果 */
+#done.measured :is(.top>.ask,.moon){display:none}
+.ladder{list-style:none;display:grid;grid-template-columns:repeat(10,1fr);gap:3px;margin:16px 0;padding:0;font:700 14px/1 inherit;text-align:center}
+.ladder li{display:grid;place-items:center;height:34px;border-radius:8px;background:color-mix(in srgb,var(--ink) 14%,transparent)}
+.ladder .at{background:var(--ink);color:var(--sand);height:46px;margin-top:-6px;font-size:18px}
+#deep dl{display:grid;gap:4px;margin:0 0 12px}#deep dl div{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#deep dd{margin:0;font:400 20px/1.4 var(--display)}#deep small{font:500 14px/1.4 var(--body,inherit);margin-left:10px}#deep p{line-height:1.65}
+.danger{margin:20px 0;padding:2px 16px 10px;border-radius:18px;background:#fff;color:#5c160d}
+.danger h3{margin-top:16px!important}.danger .sw input{background:#8a5a53}.danger .sw input:checked{background:#7d1d12}
+.main:disabled{opacity:.45;cursor:default}
 /* 読み上げ機能とキーボードのための「一に戻る」。長押しの代わり */
 #ten{position:absolute;left:50%;translate:-50% 0;bottom:calc(var(--b) + 140px);background:var(--deep)}
 #ten:not(:focus-visible){width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

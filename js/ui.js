@@ -28,7 +28,7 @@ export function seaPicker(box, name, value, on) {
   box.innerHTML = SEAS.map((s, i) => `<label><svg viewBox="0 0 60 34" aria-hidden="true"><path d="${seaLine(i, 60, 34, 2)}"/></svg>${s}<input type="radio" name="${name}" id="${name}-${i}" value="${i}"${i === value ? ' checked' : ''}></label>`).join('');
   box.onchange = e => on(+e.target.value);
 }
-export const minChips = (name, mins, value) => mins.map(m => `<label>${m}分<input type="radio" name="${name}" id="${name}-${m}" value="${m}"${m === value ? ' checked' : ''}></label>`).join('');
+export const minChips = (name, mins, value, unit = '分') => mins.map(m => `<label>${m}${unit}<input type="radio" name="${name}" id="${name}-${m}" value="${m}"${m === value ? ' checked' : ''}></label>`).join('');
 
 let timer = 0;
 export function toast(text, label, act) {

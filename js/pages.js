@@ -1,6 +1,6 @@
 // えらぶ・記録・やり方・設定の各画面
 import * as E from './engine.js';
-import { BREATHS, SITS, PRACTICES, COURSE, SEAS, KAN } from './data.js';
+import { BREATHS, DEEP, SLOW, SITS, PRACTICES, COURSE, SEAS, KAN } from './data.js';
 import { state, save, dump, restore, wipe } from './store.js';
 import { $, esc, ICON, minChips, seaLine, toast, framed, span, reduced, land } from './ui.js';
 import { voice } from './sound.js';
@@ -25,7 +25,16 @@ export function asSet(p) {
   const sum = k => E.cycleOf(steps.filter(q => q.k === k));
   return { ...p, plain: p, steps, shape: `${sum('in')}秒で吸い、${sum('out')}秒で吐く（止めない形）`, how: ['息は止めません。波に合わせて、吸うと吐くだけを続けます。', '苦しければ、浅くてかまいません。長さより楽さを優先します。'] };
 }
-export const find = id => PRACTICES.find(p => p.id === id) ?? (c => c && customPractice(c))(state().custom.find(c => c.id === id));
+/** 練習ごとの選択（1分の回数、止める上限）。選んでいなければ、測った結果に合わせる */
+export function optOf(p) {
+  const v = state().opt[p.opt.key], ok = p.opt.items.some(([k]) => k === v); if (ok) return v;
+  const deep = p.opt.key === 'slow' && state().log.findLast(e => e.deep)?.deep; return deep ? Math.max(1, Math.min(4, Math.round(deep.rate))) : p.opt.first;
+}
+function dress(p) {
+  if (p?.id !== 'tanden') return p;
+  const [a, b] = SLOW[optOf(p)]; return { ...p, steps: [{ k: 'in', sec: a, to: 1 }, { k: 'out', sec: b }], shape: `${a}秒で吸い、${b}秒で吐く` };
+}
+export const find = id => dress(PRACTICES.find(p => p.id === id)) ?? (c => c && customPractice(c))(state().custom.find(c => c.id === id));
 export const minOf = p => p.mins.includes(state().min[p.id]) ? state().min[p.id] : p.min;
 
 export function createPages({ sound, begin, rescene, refresh }) {
@@ -41,13 +50,14 @@ export function createPages({ sound, begin, rescene, refresh }) {
     const pal = DEPTH[document.documentElement.dataset.scene === 'night' ? 'night' : 'light'], light = pal === DEPTH.light;
     const mine = st.custom.map(customPractice), all = [...BREATHS, ...mine].map(asSet);
     // 自作が増えても浅瀬から深海までの並びを保つ
-    const total = all.length + 1 + SITS.length; let k = 0;
+    const total = all.length + 2 + DEEP.length + SITS.length; let k = 0;
     const col = () => { const i = Math.min(12, Math.round(k++ / Math.max(1, total - 1) * 12)); return `--c:${pal[i]};--k:${light && i < 4 ? '#07323d' : '#fff'}`; };
     const wave = p => p.steps ? E.toPath(E.breathCurve(p.steps, 400, 30, 3)) : 'M0 24' + Array.from({ length: 41 }, (_, i) => `L${i * 10} ${(20 - 8 * Math.sin(i * .32 + p.id.length * 2) - 3 * Math.sin(i * .71)).toFixed(1)}`).join('');
     const row = p => `<li style="${col()}"><svg viewBox="0 0 400 38" preserveAspectRatio="none" aria-hidden="true"><path d="${wave(p)}L400 38L0 38Z"/></svg><button class="row" type="button" data-id="${esc(p.id)}"><small>${esc(p.when)}</small><b>${esc(p.name)}</b><small>${esc(p.shape)}</small></button></li>`;
     const rows = all.map(row).join('');
-    const mid = `<li style="${col()}"><svg viewBox="0 0 400 38" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30Q100 8 200 24T400 18L400 38L0 38Z"/></svg><div class="add"><button type="button" id="make">じぶんの呼吸をつくる</button></div><h2 class="cap">ここからは瞑想<span>波に息を合わせる必要はありません</span></h2></li>`;
-    $('depth').innerHTML = rows + mid + SITS.map(row).join('');
+    const cut = (_, body) => `<li style="${col()}"><svg viewBox="0 0 400 38" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30Q100 8 200 24T400 18L400 38L0 38Z"/></svg>${body}</li>`;
+    const mid = cut('deep', '<div class="add"><button type="button" id="make">じぶんの呼吸をつくる</button></div><h2 class="cap">慣れた人の呼吸<span>長い息、強い息。はじめての方は、上の練習から</span></h2>');
+    $('depth').innerHTML = rows + mid + DEEP.map(p => row(asSet(find(p.id)))).join('') + cut('sits', '<h2 class="cap">ここからは瞑想<span>波に息を合わせる必要はありません</span></h2>') + SITS.map(row).join('');
   }
   $('choose').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -57,31 +67,38 @@ export function createPages({ sound, begin, rescene, refresh }) {
   // ---- やり方 ----
   function curve(p) {
     const w = 400, h = 92, pts = E.breathCurve(p.steps, w, h, 1), cyc = E.cycleOf(p.steps); let t = 0;
-    const lab = p.steps.map(q => { const x = (t + q.sec / 2) / cyc * w; t += q.sec; return `<text x="${Math.max(24, Math.min(w - 24, x)).toFixed(0)}" y="152" text-anchor="middle">${q.second ? 'さらに' : { in: '吸う', out: '吐く' }[q.k] ?? '止める'}</text><text x="${Math.max(24, Math.min(w - 24, x)).toFixed(0)}" y="172" text-anchor="middle">${q.sec}秒</text>`; }).join('');
+    const lab = p.steps.map(q => { const x = (t + q.sec / 2) / cyc * w; t += q.sec; return `<text x="${Math.max(24, Math.min(w - 24, x)).toFixed(0)}" y="152" text-anchor="middle">${q.second ? 'さらに' : q.label && p.steps.length > 2 ? q.label : { in: '吸う', out: '吐く' }[q.k] ?? '止める'}</text><text x="${Math.max(24, Math.min(w - 24, x)).toFixed(0)}" y="172" text-anchor="middle">${q.sec}秒</text>`; }).join('');
     // 白い点が、本当の速さで一呼吸を進む
     const at = x => { const i = Math.max(1, pts.findIndex(q => q[0] >= x)), [a, b] = [pts[i - 1], pts[i]]; return a[1] + (b[1] - a[1]) * (x - a[0]) / Math.max(.01, b[0] - a[0]); };
     const dot = reduced.matches ? '' : `<circle r="8" fill="#fff"><animateMotion dur="${cyc}s" repeatCount="indefinite" calcMode="linear" values="${Array.from({ length: 81 }, (_, i) => `${i * 5},${at(i * 5).toFixed(1)}`).join(';')}"/></circle>`;
     return `<div class="curve"><svg viewBox="0 0 400 184" role="img" aria-label="${esc(p.shape)}"><g transform="translate(0 26)"><path d="${E.toPath(pts)}L400 104L0 104Z" fill="#5cbcbb"/><path d="${E.toPath(pts)}" fill="none" stroke="#fff" stroke-width="4"/>${dot}</g>${lab}</svg></div>`;
   }
-  const go = (p, min, label) => `<div class="bar"><button id="sheetgo" class="main" type="button">${label ?? `<span>${min}</span>分の練習を始める`}</button></div>`;
+  const go = (p, min, label) => `<div class="bar"><button id="sheetgo" class="main" type="button">${label ?? `<span>${min}</span>${p?.kind === 'measure' ? '分、測る' : p?.unit ? `${p.unit}を始める` : '分の練習を始める'}`}</button></div>`;
   const sw = (id, on, t, sub) => `<label class="sw" for="${id}"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" role="switch" id="${id}"${on ? ' checked' : ''}></label>`;
   const HOLDS = ['息を止めない形にする', '妊娠中の方、心臓や肺の病気、高血圧、てんかんのある方、止めると苦しい方はオンに。すべての練習に効きます'];
   function open(html) { document.body.append($('toast')); sheet.innerHTML = `<button class="round x" type="button" aria-label="閉じる">${ICON.x}</button>${html}`; sheet.querySelector('.x').onclick = () => sheet.close(); if (!sheet.open) sheet.showModal(); sheet.querySelector('.scr').scrollTop = 0; }
 
   function detail(p, m) {
-    p = p.plain ?? p; const st = state(), q = asSet(p); let min = m ?? minOf(p); const holds = p.steps && E.withoutHolds(p.steps).length < p.steps.length;
+    p = p.plain ?? p; const st = state(), q = asSet(p), shut = p.risk && !st.set.holds, o = p.opt; let min = m ?? minOf(p); const holds = p.steps && E.withoutHolds(p.steps).length < p.steps.length;
     open(`<div class="scr"><h2 id="sheetname">${esc(p.name)}</h2><p>${esc(q.shape)}</p>${q.steps ? curve(q) : ''}
-      <div class="chips" id="sheetmins" role="radiogroup" aria-label="長さ">${minChips('sm', p.mins, min)}</div>
+      <div class="chips" id="sheetmins" role="radiogroup" aria-label="長さ">${minChips('sm', p.mins, min, p.unit)}</div>
+      ${o ? `<h3 id="optlab">${o.label}</h3><div class="chips" id="sheetopt" role="radiogroup" aria-labelledby="optlab">${o.items.map(([k, l]) => `<label>${l}<input type="radio" name="so" id="so-${k}" value="${k}"${k === optOf(p) ? ' checked' : ''}></label>`).join('')}</div>` : ''}
+      ${p.risk ? `<div class="danger"><h3>始める前に、必ず</h3><p>${esc(p.danger)}</p>${shut ? '<p><b>「息を止めない形」にしているあいだは、この練習は始められません。</b></p>' : sw('r-place', false, '床か椅子に座っているか、横になっている', '水のそば、入浴中、運転中、立ったままでは行いません') + sw('r-fit', st.fit, '次のどれにも当てはまらない', '妊娠中、てんかんや失神の経験、心臓・血管・脳・肺の病気、高血圧、パニック症、18歳未満。ほかに治療中の病気があれば、先に主治医へ')}</div>` : ''}
       ${q.steps ? '<p class="safe">座るか横になって行います。めまい、しびれ、息苦しさが出たら、普通の呼吸に戻してください。運転中と入浴中は使わないでください。</p>' : ''}
       ${holds ? sw('holds', !st.set.holds, ...HOLDS) : ''}
       <h3>やり方</h3><ol class="steps">${q.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol>
-      ${p.steps ? `<h3>はじめ方</h3>${sw('listen', st.set.listen, 'ふだんの呼吸を測ってから始める', 'はじめに四回、指で押して測ります。その長さから1秒ずつ長くします')}` : ''}
-      ${p.why ? `<h3>しくみと出典</h3><p>${esc(p.why)}</p><p class="src"><a href="${p.src[1]}" target="_blank" rel="noopener">${esc(p.src[0])}</a></p>` : ''}
+      ${p.steps && !p.own ? `<h3>はじめ方</h3>${sw('listen', st.set.listen, 'ふだんの呼吸を測ってから始める', 'はじめに四回、指で押して測ります。その長さから1秒ずつ長くします')}` : ''}
+      ${p.why ? `<h3>しくみと出典</h3><p>${esc(p.why)}</p>${[p.src, p.more].filter(Boolean).map(x => `<p class="src"><a href="${x[1]}" target="_blank" rel="noopener">${esc(x[0])}</a></p>`).join('')}` : ''}
       ${p.custom ? `<div class="rows" style="margin-top:22px"><button class="ghost" type="button" id="edit">長さを直す</button><button class="ghost" type="button" id="drop">消す</button></div>` : ''}</div>${go(p, min)}`);
     $('sheetmins').onchange = e => { min = +e.target.value; st.min[p.id] = min; save(); $('sheetgo').firstChild.textContent = min; refresh(m === undefined ? 0 : min); };
+    if (o) $('sheetopt').onchange = e => { st.opt[o.key] = +e.target.value; save(); refresh(); if (!$('choose').hidden) choose(); if (!p.steps) return; detail(find(p.id), m === undefined ? m : min); $('so-' + e.target.value).focus(); };
+    if (p.risk) {
+      const ready = () => { $('sheetgo').disabled = shut || !$('r-place').checked || !$('r-fit').checked; }; ready();
+      if (!shut) { $('r-place').onchange = ready; $('r-fit').onchange = e => { st.fit = e.target.checked; save(); ready(); }; }
+    }
     if ($('listen')) $('listen').onchange = e => { st.set.listen = e.target.checked; save(); };
     if ($('holds')) $('holds').onchange = e => { st.set.holds = !e.target.checked; save(); refresh(); if (!$('choose').hidden) choose(); detail(p, m === undefined ? m : min); $('holds').focus(); };
-    $('sheetgo').onclick = () => { sheet.close(); begin(p, min, { listen: !!p.steps && st.set.listen }); };
+    $('sheetgo').onclick = () => { sheet.close(); begin(p, min, { listen: !!p.steps && !p.own && st.set.listen, cap: p.opt?.key === 'cap' ? optOf(p) : 0 }); };
     if (p.custom) {
       $('edit').onclick = () => edit(st.custom.find(c => c.id === p.id));
       $('drop').onclick = () => { const i = st.custom.findIndex(c => c.id === p.id), [c] = st.custom.splice(i, 1); save(); sheet.close(); choose(); toast(`「${c.name}」を消しました`, '元に戻す', () => { st.custom.splice(i, 0, c); save(); choose(); }); };
@@ -95,21 +112,24 @@ export function createPages({ sound, begin, rescene, refresh }) {
   }
 
   function edit(c) {
+    let wide = !!c?.wide, lim = wide ? E.WIDE : E.OWN;
     const v = c ? [...c.steps] : [4, 0, 6, 0], lab = ['吸う', '吸って止める', '吐く', '吐いて止める'], sum = () => v.reduce((a, b) => a + b, 0);
     open(`<div class="scr"><h2 id="sheetname">じぶんの呼吸</h2><p id="eshape"></p><p class="safe" id="ewarn" role="status"></p><div id="ecurve"></div>
-      ${lab.map((l, i) => `<div class="sl out3"><label for="e${i}">${l}</label><input type="range" id="e${i}" min="${E.OWN.min[i]}" max="${E.OWN.max[i]}" step="1" value="${v[i]}"><output id="o${i}" for="e${i}"></output></div>`).join('')}
+      ${lab.map((l, i) => `<div class="sl out3"><label for="e${i}">${l}</label><input type="range" id="e${i}" min="${lim.min[i]}" max="${lim.max[i]}" step="1" value="${v[i]}"><output id="o${i}" for="e${i}"></output></div>`).join('')}
+      ${sw('ewide', wide, '長い秒数まで使う', '慣れた人向け。ひと呼吸60秒まで')}
       <h3><label for="ename">名前</label></h3><input class="field" id="ename" type="text" maxlength="20" autocomplete="off" placeholder="じぶんの呼吸" value="${esc(c?.name ?? '')}"></div>${go(null, 0, '保存する')}`);
     const draw = () => {
       const p = customPractice({ id: 'x', name: '', steps: v }); $('ecurve').innerHTML = curve(p);
       $('eshape').textContent = `${p.shape}。1分に${+E.rateOf(p.steps).toFixed(1)}回`;
-      $('ewarn').textContent = sum() > E.OWN.cycle ? `ひと呼吸は${E.OWN.cycle}秒までにしてください。長すぎると、反動で大きく吸ってしまいます。` : v[1] > 4 || v[3] ? '苦しくなる前に、途中で吸ってかまいません。' : '';
+      $('ewarn').textContent = sum() > lim.cycle ? `ひと呼吸は${lim.cycle}秒までにしてください。長すぎると、反動で大きく吸ってしまいます。` : v[1] > 4 || v[3] ? '苦しくなる前に、途中で吸ってかまいません。' : '';
       v.forEach((x, i) => { const r = $('e' + i); r.style.setProperty('--v', (x - r.min) / (r.max - r.min) * 100 + '%'); r.setAttribute('aria-valuetext', x ? `${x}秒` : 'なし'); $('o' + i).textContent = x ? `${x}秒` : 'なし'; });
     };
     v.forEach((_, i) => $('e' + i).oninput = e => { v[i] = +e.target.value; draw(); }); draw();
+    $('ewide').onchange = e => { wide = e.target.checked; lim = wide ? E.WIDE : E.OWN; if (!wide) v.splice(0, 4, ...E.ownSteps(v)); v.forEach((x, i) => { $('e' + i).max = lim.max[i]; $('e' + i).value = x; }); draw(); };
     $('sheetgo').onclick = () => {
-      if (sum() > E.OWN.cycle) { $('ewarn').scrollIntoView({ block: 'center' }); return; }
+      if (sum() > lim.cycle) { $('ewarn').scrollIntoView({ block: 'center' }); return; }
       const st = state(), name = $('ename').value.trim() || 'じぶんの呼吸';
-      if (c) Object.assign(c, { name, steps: v }); else st.custom.push({ id: 'my' + Date.now().toString(36), name, steps: v });
+      if (c) Object.assign(c, { name, steps: v, wide }); else st.custom.push({ id: 'my' + Date.now().toString(36), name, steps: v, wide });
       save(); sheet.close(); choose(); toast(`「${name}」を保存しました`);
     };
   }
@@ -135,7 +155,7 @@ export function createPages({ sound, begin, rescene, refresh }) {
       ${inMonth.length ? `<section><dl class="figs"><div><dt>日</dt><dd>${Object.keys(by).length}</dd></div><div><dt>分</dt><dd>${Math.round(secs / 60)}</dd></div></dl></section>` : `<section class="empty"><p>${st.log.length ? 'この月の記録はありません。' : 'まだ記録はありません。'}</p>${thisMonth ? '<button class="main" type="button" id="first">1分の練習を始める</button>' : ''}</section>`}
       ${pairs.length >= 3 ? `<section class="shift"><h2>練習の前と後</h2><dl class="figs"><div><dt>静まった</dt><dd>${cnt(e => e.after > e.before)}</dd></div><div><dt>同じ</dt><dd>${cnt(e => e.after === e.before)}</dd></div><div><dt>荒れた</dt><dd>${cnt(e => e.after < e.before)}</dd></div></dl>
         ${often.length ? `<ul>${often.map(x => `<li>${esc(x.name)}<span>${x.n}回のうち、静まった${x.up}回</span></li>`).join('')}</ul>` : ''}<p class="hint">この90日で、前と後の両方を選んだ${pairs.length}回ぶんです。荒れた海は、何もしなくても静まることがあります。</p></section>` : ''}
-      ${inMonth.length ? `<section class="list"><h2>この月の練習</h2><ul>${[...inMonth].reverse().map(e => { const d = new Date(e.at); return `<li><div><b>${esc(e.name)}</b><small>${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}、${span(e.sec)}${e.before !== null && e.after !== null ? `、${SEAS[e.before]}から${SEAS[e.after]}へ` : ''}${e.count ? `、十まで${e.count.ok}回` : ''}</small>${e.note ? `<q>${esc(e.note)}</q>` : ''}</div><button class="del" type="button" data-del="${st.log.indexOf(e)}" aria-label="この記録を消す">${ICON.x}</button></li>`; }).join('')}</ul></section>` : ''}`;
+      ${inMonth.length ? `<section class="list"><h2>この月の練習</h2><ul>${[...inMonth].reverse().map(e => { const d = new Date(e.at); return `<li><div><b>${esc(e.name)}</b><small>${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}、${span(e.sec)}${e.before !== null && e.after !== null ? `、${SEAS[e.before]}から${SEAS[e.after]}へ` : ''}${e.count ? `、十まで${e.count.ok}回` : ''}${e.deep ? `、1分に${E.rateText(e.deep.rate)}回（十段階の${e.deep.level}）` : ''}${e.holds?.length ? `、止めた時間 ${e.holds.map(h => span(h)).join('・')}` : ''}</small>${e.note ? `<q>${esc(e.note)}</q>` : ''}</div><button class="del" type="button" data-del="${st.log.indexOf(e)}" aria-label="この記録を消す">${ICON.x}</button></li>`; }).join('')}</ul></section>` : ''}`;
     $('mprev').onclick = () => { shown = new Date(y, m - 1, 1); log(); $('mprev').focus(); };
     $('mnext').onclick = () => { shown = new Date(y, m + 1, 1); log(); $($('mnext').disabled ? 'mprev' : 'mnext').focus(); };
     if ($('first')) $('first').onclick = () => st.log.some(e => e.id !== 'sos') ? begin(find('long'), 1, {}) : begin(find('first'), 1, { listen: true });

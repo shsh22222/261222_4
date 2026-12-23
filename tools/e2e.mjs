@@ -144,8 +144,9 @@ const tests = {
     const hear = async i => { await p.jump(await p.evaluate(i => window.nagisa.session.debug.lines[i].t0 + .1, i)); await wait(300); return p.evaluate(() => [window.said.length, document.getElementById('say').textContent, document.getElementById('line').textContent]); };
     const a = await hear(1); assert.equal(a[0], 1); await p.waitForFunction(() => document.getElementById('session').classList.contains('calm')); await p.touchscreen.tap(195, 400); await p.tap('#sndbtn'); const b = await hear(2); assert.equal(b[0], 1, '消音中は声も出さない'); assert.equal(b[1], b[2], '読み上げ機能には文字で渡す');
     await p.evaluate(() => document.getElementById('quit').click()); await p.waitForSelector('#done:not([hidden]),#now:not([hidden]),#choose:not([hidden])'); if (await p.isVisible('#done')) await p.tap('#close');
-    await p.evaluate(() => { location.hash = '#now'; }); await p.waitForSelector('#now:not([hidden])'); await p.tap('#opt'); await p.evaluate(() => document.getElementById('o-copy').click()); await wait(500);
-    assert.ok(await p.evaluate(() => { const t = document.getElementById('toast'), r = t.getBoundingClientRect(); return t.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) && /コピーしました/.test(t.textContent); }), '知らせが設定の裏に隠れない'); await p.end();
+    await p.evaluate(() => { location.hash = '#now'; }); await p.waitForSelector('#now:not([hidden])'); await p.tap('#opt'); await p.evaluate(() => document.getElementById('o-copy').click());
+    await p.waitForFunction(() => { const t = document.getElementById('toast'), r = t.getBoundingClientRect(); return t.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) && /コピーしました/.test(t.textContent); }, null, { timeout: 3000 });   // 知らせが設定の裏に隠れない
+    await p.end();
   },
   async 'つらいままの人に、行き先を出す'() {
     const p = await page({ data: { ...seen, set: { scene: 'day' } } }); await p.tap('#sos'); await p.waitForFunction(() => window.nagisa.sound.time() !== null); await p.jump(-.5); await p.waitForSelector('#done:not([hidden])');
@@ -157,6 +158,31 @@ const tests = {
     await p.tap('#sos'); await p.waitForFunction(() => window.keep && !window.keep.paused && window.nagisa.sound.time() > .5); assert.equal(await p.evaluate(() => navigator.mediaSession.metadata.title), 'いますぐ落ち着く');
     await p.evaluate(() => window.keep.pause()); await p.waitForFunction(() => window.nagisa.session.debug.paused); await p.evaluate(() => document.getElementById('pause').click()); await p.waitForFunction(() => !window.keep.paused);
     await p.evaluate(() => document.getElementById('quit').click()); await wait(200); assert.ok(await p.evaluate(() => window.keep.paused)); await p.end();
+  },
+  async '深く測る：1分に1回まで測れて、数を聞く'() {
+    const p = await page(); assert.match(await p.text('how'), /深く測る/); await p.tap('#how'); await p.tap('#sheetgo'); await p.waitForSelector('#pad:not([hidden])');
+    assert.equal(await p.isVisible('#skip'), false);
+    // 時計を進めて、吸う24秒・吐く36秒を五回
+    await p.evaluate(() => { const real = performance.now.bind(performance); window.skew = 0; performance.now = () => real() + window.skew; });
+    const go = async sec => { await p.evaluate(s => { window.skew += s * 1000; }, sec); await wait(60); };
+    await p.mouse.move(195, 500);
+    for (let i = 0; i < 5; i++) { await p.mouse.down(); await go(24); await p.mouse.up(); await go(36); if (i < 4) assert.equal(await p.text('line'), '', '数を見せない'); }
+    assert.match(await p.text('line'), /時間です/); await p.mouse.down(); await p.mouse.up(); await p.waitForSelector('#tally:not([hidden])');
+    await p.fill('#said', '5'); await p.tap('#tally [type=submit]'); await p.waitForSelector('#sum', { state: 'visible' });
+    assert.match(await p.text('sum'), /1分に1回/); assert.equal(await p.locator('.ladder .at').innerText(), '10'); assert.match(await p.text('deep'), /三つとも/);
+    const e = (await p.st()).log[0]; assert.equal(e.deep.level, 10); assert.equal(e.deep.said, 5);
+    await p.waitForSelector('#close', { state: 'visible' }); await p.tap('#close'); await p.evaluate(() => { location.hash = '#log'; }); await p.waitForSelector('#log .list'); assert.match(await p.text('log'), /1分に1回（十段階の10）/); await p.end();
+  },
+  async 'ヴィム・ホフ式：確かめるまで始まらず、ふれたらすぐ吸える'() {
+    const p = await page({ data: { ...seen, set: { scene: 'day' } } }); await p.evaluate(() => { location.hash = '#choose'; }); await p.tap('[data-id=wim]');
+    const off = () => p.evaluate(() => document.getElementById('sheetgo').disabled); assert.ok(await off()); await p.tap('label[for=r-fit]'); assert.ok(await off()); await p.tap('label[for=r-place]'); assert.equal(await off(), false);
+    await p.tap('label:has(#so-30)'); assert.equal((await p.st()).opt.cap, 30); await p.tap('#sheetmins label:first-child'); await p.tap('#sheetgo'); await p.waitForFunction(() => window.nagisa.sound.time() !== null);
+    await p.jump(4 + 29 * 3 + 2 + 3 + 6); await wait(500); assert.match(await p.text('line'), /ふれて吸います/); assert.equal(await p.text('word'), '止める'); assert.match(await p.text('num'), /^[67]$/, '止めた秒数を数える');
+    await p.touchscreen.tap(195, 400); await wait(300); assert.equal(await p.text('word'), '大きく吸う'); await wait(400);
+    const d = await p.evaluate(() => (performance.now() - window.nagisa.session.debug.t0) / 1000 - window.nagisa.sound.time()); assert.ok(Math.abs(d) < .15, `ずれ ${d}`);
+    await p.jump(-.5); await p.waitForSelector('#done:not([hidden])'); await p.waitForSelector('#close', { state: 'visible' }); assert.match(await p.text('sum2'), /止めた時間は、[67]秒/); assert.equal(await p.isVisible('#again'), false);
+    await p.tap('#close'); await p.evaluate(() => { location.hash = '#choose'; }); await p.tap('[data-id=wim]'); assert.deepEqual(await p.evaluate(() => [document.getElementById('r-fit').checked, document.getElementById('r-place').checked]), [true, false], '場所は毎回たしかめる'); await p.end();
+    const q = await page({ data: { ...seen, set: { scene: 'day', holds: false }, fit: true } }); await q.evaluate(() => { location.hash = '#choose'; }); await q.tap('[data-id=wim]'); assert.ok(await q.evaluate(() => document.getElementById('sheetgo').disabled && !document.getElementById('r-place'))); await q.end();
   },
   async '画面が固まっても、長押しと短いタップを取り違えない'() {
     const p = await page({ data: { ...seen, set: { scene: 'day' } } });

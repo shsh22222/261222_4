@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../js/engine.js';
-import { BREATHS, SITS, SOS, FIRST, PRACTICES, COURSE, PICK, suggest } from '../js/data.js';
+import { BREATHS, DEEP, SITS, SOS, FIRST, PRACTICES, COURSE, PICK, suggest } from '../js/data.js';
 import { normalize } from '../js/store.js';
 
 const paced = [...BREATHS, SOS, FIRST];
@@ -112,6 +112,35 @@ test('息を数えるふりかえり', () => {
   const r = E.scoreCounting([...nine, 'ten', 'tap', 'tap', 'ten', ...nine, 'tap', 'ten', 'tap']);
   assert.equal(r.ok, 1); assert.equal(r.back, 2); assert.equal(r.sets.length, 3); assert.equal(r.rest, 1);
   assert.equal(E.scoreCounting([]).sets.length, 0, '一度もふれなくてもよい');
+});
+
+const same = (n, i, o) => Array.from({ length: n }, () => ({ in: i, out: o }));
+test('深く測る: 速い息から1分に1回まで、頭打ちにならない', () => {
+  for (const [i, o, rate, level] of [[1.4, 1.6, 20, 1], [2, 3, 12, 3], [4, 6, 6, 6], [8, 12, 3, 8], [12, 18, 2, 9], [24, 36, 1, 10], [40, 80, .5, 10]]) {
+    const r = E.measure(same(5, i, o)); assert.ok(Math.abs(r.rate - rate) < .01); assert.equal(r.level, level, `1分${rate}回`); assert.equal(r.sway, 0);
+  }
+  assert.ok(Math.abs(E.paceFrom(same(4, 24, 36)).rate - 1) < .01, 'はじめの測定も1分に1回まで');
+  assert.equal(E.measure([...same(6, 4, 6), { in: 30, out: 40 }]).level, 6, '一回だけ無理に延ばしても、段は上がらない');
+  assert.ok(E.measure([...same(5, 12, 18), ...same(4, 3, 4)]).rushed); assert.equal(E.measure(same(2, 4, 6)), null);
+});
+
+test('目標よりゆっくりな人を、速い波に合わせない', () => {
+  const long = BREATHS.find(p => p.id === 'long').steps, box = BREATHS.find(p => p.id === 'box').steps;
+  assert.deepEqual(E.fitTo(long, { in: 11.6, out: 18.2 }).map(s => s.sec), [12, 18]); assert.equal(E.fitTo(long, { in: 2, out: 3 }), long); assert.equal(E.fitTo(box, { in: 12, out: 18 }), box);
+});
+
+test('ヴィム・ホフ式: 30回・吐いて止める・吸って15秒。ふれた時点ですぐ次へ', () => {
+  const a = E.buildRounds('wim', 3, { cap: 90 }), keeps = p => p.segs.filter(s => s.k === 'keep');
+  assert.equal(a.segs.filter(s => s.round === 0 && s.k === 'in' && s.fast).length, 30); assert.deepEqual(keeps(a).map(s => s.t1 - s.t0), [90, 90, 90]);
+  const b = E.buildRounds('wim', 3, { cap: 90, holds: [41.3] }); assert.deepEqual(keeps(b).map(s => Math.round((s.t1 - s.t0) * 10) / 10), [41.3, 90, 90]);
+  assert.deepEqual(b.segs.slice(0, b.segs.indexOf(keeps(b)[0])), a.segs.slice(0, a.segs.indexOf(keeps(a)[0])), '過ぎた区間は動かない');
+  for (const p of [a, b, E.buildRounds('fire', 3)]) for (let i = 1; i < p.segs.length; i++) { assert.ok(Math.abs(p.segs[i].t0 - p.segs[i - 1].t1) < 1e-9); assert.ok(Math.abs(p.segs[i].from - p.segs[i - 1].to) < 1e-9, '波が跳ばない'); }
+});
+
+test('強い呼吸には注意書きがあり、「いま」からはすすめない', () => {
+  const risk = DEEP.filter(p => p.risk); assert.deepEqual(risk.map(p => p.id), ['wim', 'fire']); for (const p of risk) assert.ok(p.danger);
+  for (const id of ['wim', 'fire', 'measure']) assert.equal(suggest(st([rec(id, 1), rec(id, 2), rec(id, 3)]), null, 'day', NOW).id, 'long');
+  assert.deepEqual(E.ownSteps([20, 20, 36, 20], E.WIDE).reduce((a, b) => a + b, 0), 60);
 });
 
 const DAY = 864e5, NOW = new Date(2026, 5, 20, 10).getTime();

@@ -70,6 +70,7 @@
   <button id="ten" class="ghost" type="button" hidden>一に戻る</button>
   <p id="spot" aria-hidden="true" hidden>ここを押す</p>
   <button id="skip" type="button" hidden>測らずに始める</button>
+  <form id="tally" hidden><label for="said">吐く息は、いくつでしたか</label><input id="said" type="number" inputmode="numeric" min="0" max="999" autocomplete="off"><button class="main" type="submit">結果を見る</button><button id="unsure" class="ghost" type="button">わからなくなった</button></form>
 </section>
 
 <section id="done" hidden aria-label="おわり">
@@ -77,6 +78,7 @@
     <svg class="moon" viewBox="-20 -20 40 40" aria-hidden="true"><circle r="15"/><g transform="rotate(-18)"><path id="moon"/></g></svg>
     <h2 id="sum" tabindex="-1"></h2>
     <p id="sum2"></p>
+    <div id="deep" hidden></div>
     <fieldset class="ask"><legend>いまの心の海は？</legend><div id="seas2" class="seas"></div></fieldset>
   </div>
   <div class="bottom">

@@ -27,15 +27,15 @@ function answer() {
   const r = suggest(state(), sea, root.dataset.scene), p = asSet(find(r.id)), saved = state().min[p.id];
   min = chosen?.id === p.id ? chosen.min : r.fixed || !p.mins.includes(saved) ? r.min ?? p.min : saved;
   pick = p; day = r.day; $('why').textContent = r.why; $('name').textContent = p.name; $('shape').textContent = p.shape;
-  $('mins').innerHTML = minChips('m', p.mins, min); $('mins').hidden = p.mins.length < 2; $('how').hidden = p.id === 'first'; label(); fit();
+  $('mins').innerHTML = minChips('m', p.mins, min); $('mins').hidden = p.mins.length < 2; $('how').textContent = p.id === 'first' ? '深く測る' : 'やり方'; label(); fit();
 }
 const label = () => $('start').textContent = `${min}分の練習を始める`;
 /** 分数を選んだら、海を選びなおすまでその練習に効かせる */
 function choose(m) { min = m; chosen = { id: pick.id, min }; label(); }
 $('mins').onchange = e => { choose(+e.target.value); state().min[pick.id] = min; save(); };
 let shutAt = -1e9;   // 「閉じる」の二度押しの二つめで、次の練習を始めない
-$('start').onclick = e => { if (e.timeStamp - shutAt > 500) begin(pick, min, day === undefined ? { listen: pick.listen || !!pick.steps && state().set.listen } : { course: day }); };
-$('how').onclick = () => day === undefined ? pages.detail(pick, min) : pages.day(day, min);
+$('start').onclick = e => { if (e.timeStamp - shutAt > 500) begin(pick, min, day === undefined ? { listen: pick.listen || !!pick.steps && !pick.own && state().set.listen } : { course: day }); };
+$('how').onclick = () => pick.id === 'first' ? pages.detail(find('measure')) : day === undefined ? pages.detail(pick, min) : pages.day(day, min);
 $('sos').onclick = e => { if (e.timeStamp - shutAt > 500) begin(SOS, 1, {}); };
 $('opt').onclick = () => pages.opts();
 

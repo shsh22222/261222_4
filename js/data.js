@@ -8,11 +8,15 @@ const I = (sec, to = 1, second) => ({ k: 'in', sec, to, second });
 const H = sec => ({ k: 'hold', sec });
 const O = sec => ({ k: 'out', sec });
 const R = sec => ({ k: 'rest', sec });
+const L = (step, label) => ({ ...step, label });
 
 const SRC = {
   balban: ['Balban ほか（2023）Cell Reports Medicine', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC9873947'],
   zaccaro: ['Zaccaro ほか（2018）Frontiers in Human Neuroscience', 'https://www.frontiersin.org/articles/10.3389/fnhum.2018.00353/full'],
   levinson: ['Levinson ほか（2014）Frontiers in Psychology', 'https://www.frontiersin.org/articles/10.3389/fpsyg.2014.01202/full'],
+  lehrer: ['Lehrer ほか（1999）Psychosomatic Medicine', 'https://pubmed.ncbi.nlm.nih.gov/10593633/'],
+  zwaag: ['Zwaag ほか（2022）Psychosomatic Medicine', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC9071023/'],
+  yogabp: ['ヨガと高血圧のレビュー（注意したい呼吸法の表）', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10989416/table/T3'],
   marchant: ['Marchant ほか（2025）Applied Psychophysiology and Biofeedback', 'https://pubmed.ncbi.nlm.nih.gov/39864026/'],
 };
 
@@ -51,6 +55,64 @@ export const BREATHS = [
     how: ['鼻から4秒かけて吸います。', '7秒、息を止めます。体に力は入れません。苦しくなったら、数えきる前に吐いてかまいません。', '口から8秒かけて、楽に吐ける分だけ吐きます。'],
     why: '広く親しまれている寝る前の呼吸法です。この型だけの効果を確かめた研究は多くないため、心地よさを目安にしてください。1分に6回の呼吸の方が、心拍のゆらぎは大きくなったという報告もあります。',
     src: SRC.marchant,
+  },
+];
+
+// 1分の回数ごとの、吸う秒数と吐く秒数
+export const SLOW = { 4: [6, 9], 3: [8, 12], 2: [12, 18], 1: [24, 36] };
+// 慣れた人の呼吸。risk のあるものは、毎回たしかめてから始め、「いま」からはすすめない。
+export const DEEP = [
+  {
+    id: 'measure', kind: 'measure', name: '深く測る', shape: '1分に1回の息まで、十段階で', when: 'いまの力を知りたい',
+    min: 5, mins: [3, 5, 10, 20],
+    how: [
+      '楽に座ります。吸うあいだ画面を押したままにし、吐くときにはなします。目は閉じてかまいません。',
+      '苦しくない範囲で、いちばんゆっくりした息を続けます。止めて延ばす必要はありません。',
+      '吐く息の数を、心の中で一、二、三と数えつづけます。十で戻らず、最後まで。終わりに、いくつだったかを聞きます。',
+      'おりんが鳴ったら、そのひと息を終え、次に吸うときに押すと終わりです。',
+    ],
+    why: '見るのは三つです。息の速さ、長さのそろい、数えつづけられたか。十段目は、坐禅の研究で熟達した臨済宗の老師に記録された、1分におよそ1回の速さです。同じ研究で、多くの人は1分に3〜9回でした。覚醒や悟りそのものを測る方法はありません。わかるのは、この数分の息のようすです。',
+    src: SRC.lehrer,
+  },
+  {
+    id: 'tanden', name: '丹田の長い息', shape: '', when: 'ひと息を、もっと長くしたい', own: true,
+    steps: [I(6), O(9)], min: 5, mins: [3, 5, 10, 20, 30], opt: { key: 'slow', label: '1分の回数', items: [[4, '4回'], [3, '3回'], [2, '2回'], [1, '1回']], first: 4 },
+    how: ['下腹を軽くふくらませて、鼻から細く吸います。胸いっぱいまで吸いません。', '下腹を保ったまま、糸を引くように細く長く吐きます。', '反動で大きく吸いたくなったら、長すぎるしるしです。回数を一つ増やしてください。'],
+    why: '坐禅で使われる、下腹のゆっくりした呼吸です。11人の経験者を調べた研究では、多くの人が1分に3〜9回まで遅くなり、心拍のゆっくりしたゆらぎが増えていました。',
+    src: SRC.lehrer,
+  },
+  {
+    id: 'nadi', name: '片鼻の呼吸', shape: '左で吸って右で吐き、右で吸って左で吐く', when: '左右をととのえる、ヨガの呼吸', own: true,
+    steps: [L(I(4), '左で吸う'), L(O(6), '右で吐く'), L(I(4), '右で吸う'), L(O(6), '左で吐く')], min: 5, mins: [3, 5, 10, 15],
+    how: ['右手の親指で右の鼻を、薬指で左の鼻を、かわるがわる軽くふさぎます。', '右をふさいで左から4秒吸い、左をふさいで右から6秒吐きます。', 'そのまま右から吸い、左から吐きます。鼻がつまっている日は休みます。'],
+    why: 'ヨガで「ナーディ・ショーダナ」と呼ばれる呼吸です。ここでは息を止めない形にしています。',
+  },
+  {
+    id: 'hum', name: '蜂の羽音の呼吸', shape: '4秒で吸い、10秒ハミングで吐く', when: '頭の中を、ひとつの音で満たす', own: true,
+    steps: [I(4), L(O(10), 'ハミングで吐く')], min: 3, mins: [1, 3, 5, 10],
+    how: ['鼻から4秒かけて吸います。', '口を閉じ、「んー」と低くハミングしながら10秒かけて吐きます。', '顔や頭にひびく感じを追います。続かなければ、短く切ってかまいません。'],
+    why: 'ヨガで「ブラーマリー」と呼ばれる呼吸です。声のひびきが、注意の置き場所になります。',
+  },
+  {
+    id: 'wim', kind: 'rounds', type: 'wim', risk: true, unit: 'セット', name: 'ヴィム・ホフ式', shape: '30回の深い息、吐いて止める、吸って15秒', when: '強く、目を覚ましたい',
+    min: 3, mins: [1, 2, 3, 4], opt: { key: 'cap', label: '吐いて止める時間の上限', items: [[30, '30秒'], [60, '1分'], [90, '1分半'], [120, '2分']], first: 60 },
+    how: [
+      '2秒で大きく吸い、1秒で力を抜いて吐きます。これを30回。吐ききらず、すぐ次を吸います。',
+      '30回目を楽に吐いたら、そのまま止めます。吸いたくなったら、がまんせず画面にふれて吸います。',
+      '大きく吸って15秒止め、吐きます。ここまでが1セットです。',
+      '長く止めるほど良いわけではありません。指先のしびれや軽いふらつきが出ることがあります。強くなったら、やめて普通の呼吸に戻します。',
+    ],
+    danger: '速く深い息をくり返すと、息を吸いたい感じが遅れて来ます。体の酸素が足りなくなっても気づけず、前ぶれなく気を失うことがあります。水の中での練習で、溺れて亡くなった事故が報じられています。',
+    why: '訓練した健康な人の研究で、アドレナリンが増え、炎症の反応が弱まったと報告されました。病気への効き目を示したものではありません。長く止める形では、血の中の酸素が一時的に大きく下がりました。この画面は、公開されている手順をもとにしたもので、公式のアプリではありません。',
+    src: SRC.zwaag, more: ['ヴィム・ホフ・メソッド公式の安全の注意', 'https://wimhofmethod.com/safety-warnings'],
+  },
+  {
+    id: 'fire', kind: 'rounds', type: 'fire', risk: true, unit: 'セット', name: '火の呼吸', shape: '短く吐く30回と、ふつうの呼吸30秒', when: '朝、体を起こしたい',
+    min: 3, mins: [1, 2, 3, 5],
+    how: ['背すじを伸ばして座ります。食後2時間は避けます。', '下腹を引きながら、鼻から「フッ」と1秒に1回、短く吐きます。吸う息は、ひとりでに入ります。', '30回で1セット。あいだの30秒は、ふつうの呼吸に戻します。'],
+    danger: '速い呼吸で血圧と心拍が上がり、めまいや、まれに気を失うことがあります。お腹や胸が痛んだら、すぐやめてください。',
+    why: 'ヨガで「カパーラバーティ」と呼ばれる呼吸です。高血圧や心臓の病気のある方には向かないと、レビューで注意されています。',
+    src: SRC.yogabp,
   },
 ];
 
@@ -173,7 +235,7 @@ export const FIRST = {
   steps: [I(4), O(6)], min: 1, mins: [1], listen: true,
 };
 
-export const PRACTICES = [...BREATHS, ...SITS, SOS, FIRST];
+export const PRACTICES = [...BREATHS, ...DEEP, ...SITS, SOS, FIRST];
 
 export const COURSE = [
   { t: '長く吐く', id: 'long', min: 3, read: '呼吸は、いつでも体の中で続いています。ふだんは意識しなくても動き、意識すれば少しだけ変えられる。体の働きの中では珍しいものです。今日は、吐く息をほんの少し長くしてみます。うまくやる必要はありません。' },
@@ -226,7 +288,7 @@ export function suggest(st, sea, scene, now = Date.now()) {
   // 講座は、自分で選んだ練習の方が多くなったら出さない
   const day = COURSE.findIndex((_, i) => !st.course.includes(i)), free = log.filter(e => e.id !== 'first').length - st.course.length;
   if (day >= 0 && free <= st.course.length + 2) return { id: COURSE[day].id, min: COURSE[day].min, fixed: true, day, why: `はじめての七日、${KAN[day]}日目「${COURSE[day].t}」` };
-  const known = new Set([...BREATHS, ...SITS, ...st.custom].map(p => p.id));
+  const known = new Set([...BREATHS, ...DEEP.filter(p => !p.risk && p.kind !== 'measure'), ...SITS, ...st.custom].map(p => p.id));
   const last = log.findLast(e => known.has(e.id) && !avoid.has(e.id) && sceneAt(new Date(e.at).getHours()) === scene);
   return last ? { id: last.id, why: '前にもこの時間に選んだ練習です。' } : { id: 'long', min: 3, why: WHY.long };
 }

@@ -5,9 +5,10 @@ import { state, save } from './store.js';
 import { $, seaPicker, clock, span, reduced } from './ui.js';
 import { voice } from './sound.js';
 
-const WORD = { in: '吸う', out: '吐く', hold: '止める', rest: '止める' }, MORE = 'さらに吸う';
-const SAY = { in: '吸って', out: '吐いて', hold: '止めて', rest: '止めて' };
+const WORD = { in: '吸う', out: '吐く', hold: '止める', rest: '止める', keep: '止める' }, MORE = 'さらに吸う';
+const SAY = { in: '吸って', out: '吐いて', hold: '止めて', rest: '止めて', keep: '止めて' };
 const LISTEN = 4;    // 測る呼吸の回数
+const TIME = '時間です。次に吸うときに押すと、終わります';
 const EASY = '苦しければ、波を待たずに吸ってかまいません';
 
 export function createSession({ shore, sound, onclose }) {
@@ -37,10 +38,11 @@ export function createSession({ shore, sound, onclose }) {
     view.classList.remove('calm'); shore.set({ quiet: .29 }); hideAt = performance.now() + ms; veilAt = Infinity; if (s?.dim) shade.style.opacity = 0;
   }
 
-  function start(p, min, { before = null, listen = false, course = null } = {}) {
+  function start(p, min, { before = null, listen = false, course = null, cap = 0 } = {}) {
+    const deep = p.kind === 'measure', rounds = p.kind === 'rounds'; listen ||= deep;
     const set = state().set, h = innerHeight;
     const steps = p.steps && (set.holds ? p.steps : E.withoutHolds(p.steps));
-    s = { p, min, steps, before, course, soft: p.soft ?? (before === 0 && p.steps ? SOFT : null), at: 0, t0: performance.now(), i: 0, seen: -1, paused: false, mode: 'run', dim: false, dimAt: Infinity,
+    s = { p, min, steps, before, course, deep, rounds, cap, holds: [], soft: p.soft ?? (before === 0 && p.steps ? SOFT : null), at: 0, t0: performance.now(), i: 0, seen: -1, paused: false, mode: 'run', dim: false, dimAt: Infinity,
       events: [], cueLine: -1, level: 0, rough: before === null ? .34 : [1, .74, .46, .22, .08][before] };
     // 下の操作と案内が、いつも水の上にのる高さまでしか引かない
     shore.set(reduced.matches ? { lo: .42, hi: .54, quiet: .29 } : { lo: E.clamp(168 / h, .20, .34), hi: p.kind ? .60 : .70, quiet: .29 });
@@ -50,7 +52,7 @@ export function createSession({ shore, sound, onclose }) {
     $('line').classList.remove('out'); view.classList.remove('tip');
     $('skip').hidden = true; $('spot').hidden = true; $('pause').textContent = '一時停止';
     $('dimbtn').setAttribute('aria-pressed', 'false'); shade.classList.remove('stay'); syncMute();
-    view.classList.toggle('listening', listen); view.classList.toggle('counting', p.kind === 'count');
+    view.classList.toggle('listening', listen); view.classList.toggle('counting', p.kind === 'count' || rounds); view.classList.toggle('deep', deep); $('tally').hidden = true;
     if (p.kind === 'guide' || p.kind === 'count' ? set.voice !== 'off' : set.voice === 'all') voice.prime();
     if (listen) beginListen(); else beginRun(null);
     // 画面ぜんたいが一つのボタン。押しつづけられない人や、読み上げ機能でも使える
@@ -69,17 +71,21 @@ export function createSession({ shore, sound, onclose }) {
 
   // ---- 測る ----
   function beginListen() {
-    Object.assign(s, { mode: 'listen', got: [], down: 0, up: 0, inLen: 0, level: 0, lastT: performance.now() });
+    Object.assign(s, { mode: 'listen', got: [], began: 0, bell: false, down: 0, up: 0, inLen: 0, level: 0, lastT: performance.now() });
     word('吸うあいだ、押したままに', true); text('line', '吐くときに、はなします。\nこれを四回');
     text('say', '吸うあいだ画面を押したままにして、吐くときにはなします。これを四回。吸いはじめと吐きはじめに、一度ずつふれるだけでもかまいません。');
-    $('skip').hidden = false; $('spot').hidden = false;
+    $('skip').hidden = s.deep; $('spot').hidden = false;
+    if (s.deep) { text('line', '吐くときに、はなします。\n楽なかぎりゆっくり、吐く息を数えながら'); text('say', '吸うあいだ画面を押したままにして、吐くときにはなします。楽なかぎりゆっくり。吐く息の数を、心の中で数えつづけます。'); }
   }
+  /** 測りはじめてからの秒数 */
+  const spent = () => s.began ? (performance.now() - s.began) / 1000 : 0;
   function press() {
     const n = performance.now();
     if (s.down) { if (s.tapMode && n - s.down > 500) { s.tapMode = false; breatheOut(n); } return; }
-    if (s.got.length >= LISTEN) return heard();
+    s.began ||= n; if (!s.deep && s.got.length >= LISTEN) return heard();
     if (s.up && s.inLen) { const out = (n - s.up) / 1000; if (out > .5) s.got.push({ in: s.inLen, out }); s.inLen = 0; }
-    s.down = n; s.up = 0; $('spot').hidden = true; word('吸う', false, 26); text('say', '吸う'); text('line', `四回のうち、${s.got.length + 1}回目`); buzz(12);
+    if (s.deep && s.bell) return tally();
+    s.down = n; s.up = 0; $('spot').hidden = true; word('吸う', false, 26); text('say', s.deep ? '' : '吸う'); text('line', s.deep ? '' : `四回のうち、${s.got.length + 1}回目`); buzz(12);
   }
   function release() {
     if (!s.down || s.tapMode) return; const n = performance.now();
@@ -89,25 +95,65 @@ export function createSession({ shore, sound, onclose }) {
   }
   function breatheOut(n) {
     s.inLen = (n - s.down) / 1000; s.down = 0; s.up = n; word('吐く', false, -26);
-    const last = s.got.length === LISTEN - 1, m = last ? 'これで四回です。最後まで吐きます' : '次に吸うときに、また押します';
+    if (s.deep) return text('line', s.bell ? TIME : '');   // 数は出さない。数えつづけるのも測定のうち
+    // とてもゆっくりな人を四回ぶん待たせない
+    const last = s.got.length === LISTEN - 1 || s.got.length > 0 && spent() > 45, m = last ? 'これで足ります。最後まで吐きます' : '次に吸うときに、また押します';
     text('line', m); text('say', '吐く。' + m); if (!last) return;
     // 四回目の吐く長さは、それまでの三回から見つもる。もう一度押さなくても先へ進む
     const outs = s.got.map(b => b.out).sort((a, b) => a - b), out = outs[outs.length >> 1] ?? 3, me = s;
     s.got.push({ in: s.inLen, out }); s.inLen = 0; setTimeout(() => { if (s === me && s.mode === 'listen') heard(); }, out * 1000);
   }
   function heard() {
-    const pace = E.paceFrom(s.got), rate = Math.round(pace.rate); state().pace = { in: +pace.in.toFixed(2), out: +pace.out.toFixed(2), rate: +pace.rate.toFixed(1) }; save();
+    const pace = E.paceFrom(s.got), rate = E.rateText(pace.rate), slow = E.fitTo(s.steps, pace); s.own = slow !== s.steps; s.steps = slow; state().pace = { in: +pace.in.toFixed(2), out: +pace.out.toFixed(2), rate: +pace.rate.toFixed(1) }; save();
     s.first = rate; s.mode = 'told'; $('skip').hidden = true; buzz([20, 60, 20]);
-    const m = `ふだんの呼吸は、1分に${rate}回`, next = pace.rate > E.rateOf(s.steps) + .5 ? 'ここからは指をはなして、波に合わせます。1秒ずつ長くなります' : 'もう十分にゆっくりです。指をはなして、波に合わせます';
+    const m = `ふだんの呼吸は、1分に${rate}回`, next = s.own ? '十分にゆっくりです。波のほうが、あなたの息の長さに合わせます。指をはなしてください' : pace.rate > E.rateOf(s.steps) + .5 ? 'ここからは指をはなして、波に合わせます。1秒ずつ長くなります' : 'もう十分にゆっくりです。指をはなして、波に合わせます';
     word(m, true); text('line', next); text('say', `${m}。${next}`);
     const me = s; setTimeout(() => { if (s === me && s.mode === 'told') beginRun(pace); }, 5200);
+  }
+
+  /** 深く測る: 数を聞いてから、結果へ */
+  function tally() {
+    s.mode = 'ask'; s.down = 0; s.long = spent(); $('pad').hidden = true; $('spot').hidden = true; word(''); text('line', ''); view.classList.remove('listening'); view.classList.add('asking');
+    $('said').value = ''; $('tally').hidden = false; $('said').focus({ preventScroll: true });
+  }
+  $('tally').onsubmit = e => { e.preventDefault(); const v = $('said').value; if (v === '') return $('said').focus(); settleDeep(Math.round(+v)); };
+  $('unsure').onclick = () => settleDeep(null);
+  function settleDeep(said) {
+    const me = s; if (me?.mode !== 'ask') return;
+    const r = E.measure(me.got); sound.stop(); leave(false); s = null;
+    const last = state().log.findLast(e => e.deep)?.deep;
+    const entry = { at: new Date().toISOString(), id: me.p.id, name: me.p.name, sec: Math.round(me.long), breaths: me.got.length, before: me.before, after: null, note: '', ...(r ? { deep: { rate: r.rate, level: r.level, sway: r.sway, said } } : {}) };
+    state().log.push(entry); const kept = save(); showDone(me, entry, null, true, kept);
+    const n = me.got.length, out = [];
+    if (!r) { text('sum', '息の数が足りませんでした'); text('sum2', '1分に1回ほどの息なら、5分か10分で測ってください。'); return settle(); }
+    text('sum', `1分に${E.rateText(r.rate)}回`); text('sum2', last ? `十段階の${r.level}。前回は1分に${E.rateText(last.rate)}回でした。` : `十段階の${r.level}です。`);
+    const hit = said === n, near = said !== null && Math.abs(said - n) <= 1;
+    if (r.rushed) out.push('後半、息が速くなりました。はじめが長すぎたのかもしれません。次は、もう少し楽な長さで。');
+    if (r.level === 10 && r.sway <= 15 && hit) out.push('速さ、そろい、数。三つとも、いちばん深いところでそろいました。');
+    out.push(AT[r.level - 1]);
+    $('deep').innerHTML = `<ol class="ladder" aria-label="十段階の${r.level}">${Array.from({ length: 10 }, (_, i) => `<li${i + 1 === r.level ? ' class="at"' : ''}>${i + 1}</li>`).join('')}</ol>
+      <dl><div><dt>長さのばらつき</dt><dd>${r.sway}%</dd></div><div><dt>数えた数</dt><dd>${said === null ? 'わからない' : said}<small>実際は${n}</small></dd></div><div><dt>吐く長さ</dt><dd>吸う息の${r.ratio}倍</dd></div></dl>
+      <p>${out.join('')}</p><p>${hit ? '最後まで、注意が続いていました。' : near ? '数は、ほぼ合っています。' : '途中で、注意がそれたようです。気づければ、それで十分です。'}</p>`;
+    $('deep').hidden = false; settle();
+  }
+  const AT = ['安静にしている大人より、速めの息です。', '安静にしている大人に多い速さです。', '安静にしている大人の中でも、ゆっくりめです。', 'ゆっくりした呼吸の入口です。', '坐禅の経験者を調べた研究で、多くの人がいた範囲（1分に3〜9回）です。', '1分に6回前後。心拍のゆらぎが大きくなりやすい速さです。',
+    '坐禅の経験者を調べた研究で、多くの人がいた範囲（1分に3〜9回）の、深いほうです。', '坐禅の経験者の多くがいた範囲（1分に3〜9回）の、いちばん深いあたりです。', '坐禅の経験者の多くがいた範囲より、さらに深い息です。', '熟達した臨済宗の老師に記録された、1分におよそ1回と並ぶ速さです。'];
+
+  /** 吐いて止めているときにふれたら、そこで止め終えて、吸う息へ進む */
+  function inhale() {
+    const seg = s?.rounds && s.mode === 'run' && !s.paused && s.plan.segs[s.i]; if (!seg || seg.k !== 'keep') return false;
+    const t = T(); if (t - seg.t0 < 1) return true;
+    s.holds[seg.round] = t - seg.t0 + .05;   // 待たせず、すぐ吸わせる
+    s.plan = E.buildRounds(s.p.type, s.min, s); if (sound.running) sound.play(s.plan, t); buzz(30); return true;
   }
 
   // ---- 練習 ----
   function beginRun(pace) {
     const { p, min } = s, set = state().set;
     s.mode = 'run'; $('skip').hidden = true; $('spot').hidden = true; if (p.kind !== 'count') $('pad').hidden = true; view.classList.remove('listening');
-    if (p.kind) {
+    if (s.rounds) {
+      s.cap ||= 60; s.plan = E.buildRounds(p.type, min, s); s.tip = 'しびれやめまいが強くなったら、やめて普通の呼吸に戻してください';
+    } else if (p.kind) {
       s.plan = E.buildFree(min, Date.now() % 1e6);
       if (p.lines) s.lines = E.placeLines(p.lines, min);
       // 途中のおりんは10分から。短い回では、終わりの合図とまちがえる
@@ -135,13 +181,26 @@ export function createSession({ shore, sound, onclose }) {
       return;
     }
     if (seg.k === 'end') { word(''); text('num', ''); text('line', ''); voice.hush(); return; }
+    if (s.rounds) return beat(seg);
     if (p.kind) { word(''); if (p.kind !== 'guide' && seg.cycle > 1) text('line', ''); return; }
     if (seg.cycle > 0) view.classList.remove('tip');
-    text('line', ''); word(seg.second ? MORE : WORD[seg.k], false, { in: 26, out: -26 }[seg.k] ?? 0);
+    text('line', ''); word(seg.second ? MORE : seg.label ?? WORD[seg.k], seg.label?.length > 4, { in: 26, out: -26 }[seg.k] ?? 0);
     const ms = (seg.t1 - seg.t0) * 1000;
     if (seg.k === 'in') { const pat = []; let t = 0; for (let n = 0; t < ms - 200; n++) { const on = 10 + 26 * t / ms, off = 190; pat.push(on, off); t += on + off; } buzz(pat); }
     else if (seg.k === 'out') buzz(70); else buzz([14, 90, 14]);
-    if (set.voice === 'all' && speaks()) voice.say(seg.second ? 'さらに吸って' : SAY[seg.k], .95); else text('say', seg.second ? MORE : WORD[seg.k]);
+    if (set.voice === 'all' && speaks()) voice.say(seg.second ? 'さらに吸って' : seg.label ?? SAY[seg.k], .95); else text('say', seg.second ? MORE : seg.label ?? WORD[seg.k]);
+  }
+  /** 速い呼吸をくり返す練習の一区間。声と読み上げは、動きが変わるときだけ */
+  function beat(seg) {
+    const w = seg.label ?? WORD[seg.k], keep = seg.k === 'keep', turn = !seg.fast || seg.n === E.PUMPS && (seg.k === 'in' || seg.label);
+    if (seg.cycle > 2) view.classList.remove('tip');
+    if (keep !== !$('pad').hidden) { $('pad').hidden = !keep; $('pad').setAttribute('aria-label', '吸う'); if (keep) $('pad').focus({ preventScroll: true }); }
+    word(w, w.length > 4, seg.fast ? 0 : { in: 26, out: -26 }[seg.k] ?? 0);
+    text('line', keep ? '吸いたくなったら、画面にふれて吸います' : seg.k === 'free' ? '体の感じを、ただ眺めます' : '');
+    if (seg.fast) { if (seg.k === (seg.label ? 'out' : 'in')) buzz(24); } else buzz(keep ? [14, 90, 14] : 60);
+    if (!turn || seg.k === 'free' && s.said === w) return; s.said = w;
+    const m = seg.fast ? seg.label ? '短く吐く息を、30回' : '大きく吸って、楽に吐く。30回' : keep ? 'そのまま止めます。吸いたくなったら、画面にふれて吸います' : w;
+    if (state().set.voice !== 'off' && speaks()) voice.say(m, .95); else text('say', m);
   }
 
   /** 毎フレーム（裏では0.5秒ごと）呼ばれる */
@@ -150,7 +209,10 @@ export function createSession({ shore, sound, onclose }) {
     const now = performance.now();
     if (s.mode !== 'run') {
       const dt = Math.min(.1, (now - s.lastT) / 1000 || .016); s.lastT = now;
-      s.level += ((s.down ? 1 : 0) - s.level) * (1 - Math.exp(-dt / (s.down ? 1.1 : 1.3)));
+      // 息の長い人には、波もゆっくり動かす
+      const b = s.got.at(-1), tau = s.down ? E.clamp((b?.in ?? 3) / 2.7, 1.1, 20) : E.clamp((b?.out ?? 3.5) / 2.7, 1.3, 30);
+      s.level += ((s.down ? 1 : 0) - s.level) * (1 - Math.exp(-dt / tau));
+      if (s.deep && s.mode === 'listen' && !s.bell && spent() >= s.min * 60) { s.bell = true; sound.bell(1, .5); buzz([20, 70, 40]); text('line', TIME); text('say', TIME); }
       shore.set({ level: s.level, rough: s.rough }); sound.follow(s.level, !s.down); return;
     }
     if (!s.paused) {
@@ -167,9 +229,10 @@ export function createSession({ shore, sound, onclose }) {
     if (t >= s.dimAt) setDim(true);
     // 練習が進むほど、海が凪いでいく
     shore.set({ level: E.levelAt(seg, t), rough: E.lerp(s.rough, .04, E.ease(Math.min(1, t / total * 1.15))) });
+    if (s.rounds) text('num', seg.n ? String(seg.n) : seg.k === 'keep' ? String(Math.floor(t - seg.t0)) : seg.count ? String(E.countAt(seg, t)) : '');
     if (!s.p.kind) text('num', seg.count && state().set.count ? String(E.countAt(seg, t)) : '');
     if (s.lines) line(t);
-    text('left', view.classList.contains('tip') ? s.tip : now < s.noteTo ? '画面を暗くします。ふれると戻ります' : `のこり ${clock(Math.ceil(E.clamp(end - t, 0, end - E.LEAD)))}`);
+    text('left', view.classList.contains('tip') ? s.tip : now < s.noteTo ? '画面を暗くします。ふれると戻ります' : s.rounds ? `${s.min}セットのうち、${seg.round + 1}セット目` : `のこり ${clock(Math.ceil(E.clamp(end - t, 0, end - E.LEAD)))}`);
     if (!s.paused && now > hideAt && !view.classList.contains('calm')) {
       view.classList.add('calm'); shore.set({ quiet: view.classList.contains('tip') ? .22 : 0 });
       if (s.dim) { shade.style.opacity = veil(); veilAt = veil() > .9 ? now + 2600 : Infinity; }
@@ -196,9 +259,10 @@ export function createSession({ shore, sound, onclose }) {
   }
   async function resume() {
     if (!s?.paused) return; const me = s;
-    s.t0 = performance.now() - s.at * 1000; s.paused = false; s.a = s.kicked = undefined; $('pause').textContent = '一時停止'; controls(1800); keepAwake();
+    s.t0 = performance.now() - s.at * 1000; s.paused = false; s.heard = false;   // 止めたときの知らせが遅れて届いても、また止めない
+    s.a = s.kicked = undefined; $('pause').textContent = '一時停止'; controls(1800); keepAwake();
     const ok = await sound.resume(); if (s !== me || me.paused) return;
-    if (ok) sound.play(s.plan, T());   // 止めぎわのわずかなずれを残さないよう、いまの位置から並べなおす
+    if (ok) { s.heard = true; sound.play(s.plan, T()); }   // 止めぎわのわずかなずれを残さないよう、いまの位置から並べなおす
   }
 
   function setDim(on) {
@@ -209,23 +273,24 @@ export function createSession({ shore, sound, onclose }) {
 
   function leave(dark) {
     clearInterval(tickId); veilAt = dark ? 0 : Infinity; shade.style.opacity = dark ? .93 : 0; shade.classList.toggle('stay', !!dark);
-    voice.hush(); buzz(0); letSleep(); view.hidden = true;
+    voice.hush(); buzz(0); letSleep(); view.hidden = true; view.classList.remove('asking'); $('tally').hidden = true;
   }
   /** 暗いまま終わったら、次にふれるまで暗くしておく。その一回は、下のボタンに届かせない */
   function wakeUp() { if (shade.classList.contains('stay')) { shade.classList.remove('stay'); shade.style.opacity = 0; veilAt = Infinity; } }
   shade.addEventListener('click', wakeUp); addEventListener('keydown', wakeUp);
 
   function finish(whole) {
-    const me = s; if (!me) return;
+    const me = s; if (!me) return; if (me.mode === 'ask') return settleDeep(null);
     const run = me.mode === 'run', end = run ? me.plan.segs.at(-1).t0 : 0, t = run ? T() : 0, body = run ? E.clamp(t - E.LEAD, 0, end - E.LEAD) : 0;
     const dark = whole && me.dim && view.classList.contains('calm');
     whole ||= run && t >= end;   // 余韻のあいだに閉じても、最後までやったことにする
     sound.stop(); leave(dark); s = null;
     if (!whole && body < 20) return home();
-    const breaths = me.p.kind ? 0 : me.plan.segs.filter(g => g.k === 'out' && g.t1 <= t).length;
+    const breaths = me.p.kind && !me.rounds ? 0 : me.plan.segs.filter(g => g.k === 'out' && g.t1 <= t).length;
     const sc = me.p.kind === 'count' ? E.scoreCounting(me.events) : null;
     const entry = { at: new Date().toISOString(), id: me.p.id, name: me.p.name, sec: Math.round(body), breaths, before: me.before, after: null, note: '',
-      ...(sc?.sets.length ? { count: { ok: sc.ok, all: sc.sets.length, back: sc.back } } : {}) };
+      ...(sc?.sets.length ? { count: { ok: sc.ok, all: sc.sets.length, back: sc.back } } : {}),
+      ...(me.rounds && me.p.type === 'wim' ? { holds: me.plan.segs.filter(g => g.k === 'keep' && g.t1 <= t).map(g => Math.round(g.t1 - g.t0)) } : {}) };
     state().log.push(entry);
     if (me.course !== null && whole && !state().course.includes(me.course)) state().course.push(me.course);
     const kept = save(); showDone(me, entry, sc, whole, kept);
@@ -240,12 +305,14 @@ export function createSession({ shore, sound, onclose }) {
     const more = [];
     if (sc?.back) more.push(`一に戻ったのは${sc.back}回。戻るたびに、気づいています。`);
     if (sc?.ok) more.push(`十まで続いたのは${sc.ok}回です。`);
-    if (me.first && whole) more.push(`はじめの呼吸は1分に${me.first}回。最後の波は、1分に${Math.round(E.rateOf(me.steps))}回の速さでした。`);
+    if (entry.holds?.length) more.push(`止めた時間は、${entry.holds.map(h => `${h}秒`).join('、')}。`);
+    if (me.rounds) more.push('立ち上がるのは、1分ほど休んでから。');
+    if (me.first && me.own && whole) more.push('さらに細かく知りたいときは、「えらぶ」の「深く測る」へ。'); else if (me.first && whole) more.push(`はじめの呼吸は1分に${me.first}回。最後の波は、1分に${Math.round(E.rateOf(me.steps))}回の速さでした。`);
     if (me.p.id === 'first' && !state().course.length) more.push('次は「はじめての七日」の一日目です。');
     if (me.course !== null && whole) more.push(me.course === 6 ? '七日間、おつかれさまでした。' : `${KAN[me.course]}日目が終わりました。`);
     if (!kept) more.push('記録を保存できませんでした。プライベートブラウズ中なら、ふつうの画面で開いてください。');
-    text('sum2', more.join('')); text('change', ''); $('note').value = '';
-    const sos = me.p.id === 'sos', care = $('care'), tend = h => { care.innerHTML = h; care.hidden = !h; $('again').hidden = !!h; };
+    text('sum2', more.join('')); $('deep').hidden = true; done.classList.toggle('measured', !!me.deep); text('change', ''); $('note').value = '';
+    const sos = me.p.id === 'sos', care = $('care'), tend = h => { care.innerHTML = h; care.hidden = !h; $('again').hidden = !!h || !!me.p.risk; };
     tend(sos ? HARD : ''); if (sos) $('again').hidden = false;
     seaPicker($('seas2'), 'after', null, v => {
       entry.after = v; save(); shore.set({ rough: [1, .74, .46, .22, .04][v] });
@@ -290,6 +357,7 @@ export function createSession({ shore, sound, onclose }) {
     touched = e.timeStamp; if (!s || ui(e)) return; shore.tap(e.clientX, e.clientY);
     if (s.mode === 'listen') { if (finger !== null && s.down && !s.tapMode) return; finger = e.pointerId; view.setPointerCapture?.(e.pointerId); return press(); }
     if (s.mode !== 'run') return;
+    if (inhale()) return;
     // 息を数えるときは、ふれても操作を出さない。出すのは画面の上のほうにふれたときだけ
     if (s.p.kind === 'count' && !s.paused && !(view.classList.contains('calm') && e.clientY < innerHeight * .25)) {
       long = false; downAt = e.timeStamp; clearTimeout(hold); hold = setTimeout(ten, LONG);
@@ -311,7 +379,7 @@ export function createSession({ shore, sound, onclose }) {
   view.addEventListener('contextmenu', e => e.preventDefault());
   // 読み上げ機能やスイッチからは、clickだけが届く
   $('pad').onclick = e => {
-    if (!s || e.timeStamp - touched < 700) return;
+    if (!s || e.timeStamp - touched < 700 || inhale()) return;
     if (s.mode === 'listen') { press(); if (s.mode === 'listen') release(); } else if (s.mode === 'run' && s.p.kind === 'count' && !s.paused) { s.events.push('tap'); buzz(12); }
   };
   $('ten').onclick = () => { if (s && !s.paused) ten(); };
@@ -327,7 +395,7 @@ export function createSession({ shore, sound, onclose }) {
   addEventListener('keydown', e => {
     if (!s || e.target.closest?.('button:not(#pad),input,dialog') && e.key !== 'Escape') return;
     touched = e.timeStamp;
-    if (e.key === ' ') { e.preventDefault(); if (e.repeat) return; if (s.mode === 'listen') press(); else if (s.p.kind === 'count') s.events.push('tap'); else s.paused ? resume() : pause(); }
+    if (e.key === ' ') { e.preventDefault(); if (e.repeat) return; if (s.mode === 'listen') press(); else if (s.p.kind === 'count') s.events.push('tap'); else if (inhale()) return; else s.paused ? resume() : pause(); }
     else if (e.key === 'Enter' && s.p.kind === 'count' && !s.paused) { e.preventDefault(); if (!e.repeat) ten(); }
     else if (e.key === 'Escape') finish(false);
     else controls();

@@ -167,9 +167,10 @@ export function createSound() {
     const free = plan.segs[1]?.k === 'free';
     cues.push([free ? plan.segs[0].t1 - LEADIN : 1, .75, plan.open ?? .85]);
     if (!free && plan.cue !== false) for (const s of plan.segs) {
-      if (s.k === 'in') cues.push([s.t0, s.second ? 1.68 : 1.5, s.second ? .34 : .16]);
+      if (s.fast) { if (s.k === 'in' && !s.label) cues.push([s.t0, 1.5, .07]); }   // 速い息では、波の音を合図にする
+      else if (s.k === 'in') cues.push([s.t0, s.second ? 1.68 : 1.5, s.second ? .34 : .16]);
       else if (s.k === 'hold') cues.push([s.t0, 1.26, .30]);
-      else if (s.k === 'rest') cues.push([s.t0, .84, .16]);
+      else if (s.k === 'rest' || s.k === 'keep') cues.push([s.t0, .84, .16]);
       else if (s.k === 'out') cues.push([s.t0, 1, .42]);
     }
     for (const t of plan.bells ?? []) cues.push([t, 1, .3]);

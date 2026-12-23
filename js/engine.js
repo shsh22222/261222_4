@@ -12,9 +12,11 @@ export const FULL = 300; // 一日にこれだけ練習すると満月（秒）
 
 /** じぶんの呼吸で選べる秒数 [吸う, 止める, 吐く, 止める]。ひと呼吸は20秒まで。 */
 export const OWN = { min: [2, 0, 3, 0], max: [8, 7, 10, 4], cycle: 20 };
-export function ownSteps(v) {
-  const s = OWN.min.map((lo, i) => Math.round(clamp(v[i], lo, OWN.max[i])));
-  while (s.reduce((a, b) => a + b, 0) > OWN.cycle) s[s[1] >= s[3] ? 1 : 3]--;   // 長すぎる分は、止める時間から減らす
+/** 慣れた人が自分で広げたときの範囲。ひと呼吸は60秒まで。 */
+export const WIDE = { min: [2, 0, 3, 0], max: [24, 20, 36, 20], cycle: 60 };
+export function ownSteps(v, lim = OWN) {
+  const s = lim.min.map((lo, i) => Math.round(clamp(v[i], lo, lim.max[i])));
+  while (s.reduce((a, b) => a + b, 0) > lim.cycle) s[s[1] >= s[3] ? 1 : 3]--;   // 長すぎる分は、止める時間から減らす
   return s;
 }
 
@@ -34,11 +36,11 @@ function stretch(steps, u, pace) {
   if (pace) {
     pace = { in: Math.max(2, pace.in), out: Math.max(2, pace.out) };   // 速すぎる呼吸を、そのまま続けさせない
     const ins = steps.filter(p => p.k === 'in'), inSum = cycleOf(ins);
-    const outSum = steps.filter(p => p.k === 'out').reduce((s, p) => s + p.sec, 0);
+    const outs = steps.filter(p => p.k === 'out'), outSum = cycleOf(outs), times = outs.length;   // 片鼻呼吸は、ひと回りに二呼吸ある
     return steps.map(p => {
-      const share = p.k === 'in' ? pace.in * p.sec / inSum
-        : p.k === 'out' ? pace.out * p.sec / outSum
-        : p.sec * clamp((pace.in + pace.out) / (inSum + outSum), .4, 1);
+      const share = p.k === 'in' ? pace.in * times * p.sec / inSum
+        : p.k === 'out' ? pace.out * times * p.sec / outSum
+        : p.sec * clamp((pace.in + pace.out) * times / (inSum + outSum), .4, 1);
       return whole(lerp(Math.min(p.sec, share), p.sec, e), p.sec);
     });
   }
@@ -60,12 +62,44 @@ export function buildBreath(steps, minutes, { ramp = false, pace = null, lead = 
     let level = 0;
     steps.forEach((p, i) => {
       const to = p.k === 'in' ? (p.to ?? 1) : p.k === 'out' ? 0 : level;
-      segs.push({ k: p.k, t0: t, t1: t + secs[i], from: level, to, count: secs[i] >= 2, cycle, second: !!p.second });
+      segs.push({ k: p.k, t0: t, t1: t + secs[i], from: level, to, count: secs[i] >= 2, cycle, second: !!p.second, label: p.label });
       t += secs[i]; level = to;
     });
     cycle++;
   }
   segs.push({ k: 'end', t0: t, t1: t + TAIL, from: 0, to: 0, cycle });
+  return { segs, total: t + TAIL, breaths: cycle };
+}
+
+/** 本人の呼吸が目標より遅ければ、速めずに本人の長さへ合わせる */
+export function fitTo(steps, pace) {
+  if (!pace || steps.length !== 2 || steps[0].k !== 'in' || steps[1].k !== 'out' || pace.in + pace.out < cycleOf(steps) + .5) return steps;
+  return [{ ...steps[0], sec: Math.round(clamp(pace.in, 2, 60)) }, { ...steps[1], sec: Math.round(clamp(pace.out, 3, 90)) }];
+}
+
+export const PUMPS = 30;   // 1セットの呼吸の数
+/**
+ * 速い呼吸をくり返す練習。wim: 30回 → 吐いて止める → 吸って15秒 / fire: 短く吐く30回 → ふつうの呼吸30秒
+ * 止める長さは本人がふれるまで決まらないので、まず上限で組み、ふれたら holds に実際の秒数を入れて組みなおす。
+ */
+export function buildRounds(type, rounds, { holds = [], cap = 60, lead = LEAD } = {}) {
+  const segs = [{ k: 'ready', t0: 0, t1: lead, from: 0, to: type === 'fire' ? .5 : 0, cycle: -1, round: 0 }];
+  let t = lead, level = segs[0].to, cycle = 0;
+  const add = (k, sec, to, o = {}) => { segs.push({ k, t0: t, t1: t + sec, from: level, to, cycle, round: r, ...o }); t += sec; level = to; };
+  let r = 0;
+  for (; r < rounds; r++) {
+    if (type === 'fire') {
+      for (let n = PUMPS; n > 0; n--, cycle++) { add('out', .4, .15, { n, fast: true, label: '短く吐く' }); add('in', .6, .5, { n, fast: true, label: '短く吐く' }); }
+      for (let i = 0; i < 3; i++, cycle++) { add('free', 4, .55, { label: 'ふつうの呼吸' }); add('free', 6, i < 2 || r < rounds - 1 ? .3 : 0, { label: 'ふつうの呼吸' }); }
+      if (r < rounds - 1) add('free', 2, .5, { label: '次のセット' });
+    } else {
+      for (let n = PUMPS; n > 1; n--, cycle++) { add('in', 2, 1, { n, fast: true }); add('out', 1, .25, { n, fast: true }); }
+      add('in', 2, 1, { n: 1, fast: true }); add('out', 3, 0, { count: true, label: '楽に吐ききる' }); cycle++;
+      add('keep', holds[r] ?? cap, 0);
+      add('in', 3, 1, { count: true, label: '大きく吸う' }); add('hold', 15, 1, { count: true }); add('out', 4, 0, { count: true }); cycle++;
+    }
+  }
+  segs.push({ k: 'end', t0: t, t1: t + TAIL, from: 0, to: 0, cycle, round: rounds - 1 });
   return { segs, total: t + TAIL, breaths: cycle };
 }
 
@@ -126,12 +160,29 @@ export function placeLines(all, minutes, lead = LEAD) {
   });
 }
 
+const median = v => { const a = [...v].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+export const rateText = r => r < 10 ? String(+r.toFixed(1)) : String(Math.round(r));
+
+/** 深く測るときの十段階。1分の回数がこれ以下なら次の段へ。十段目は、坐禅の研究に残る「1分におよそ1回」 */
+export const DEPTHS = [18.5, 14.5, 10.5, 7.5, 6.3, 4.3, 3.3, 2.3, 1.3];
+export const depthOf = rate => 1 + DEPTHS.filter(d => rate <= d).length;
+/**
+ * 数分ぶんの呼吸 [{in, out}] から、速さ・そろい・前半と後半のちがいを出す。
+ * いちばん長い一回ではなく真ん中の値を使うので、無理に一回だけ延ばしても段は上がらない。
+ */
+export function measure(breaths) {
+  const use = breaths.slice(1); if (use.length < 2) return null;
+  const len = use.map(b => b.in + b.out), mid = median(len), rate = 60 / mid, h = len.length >> 1;
+  return { rate: +rate.toFixed(2), level: depthOf(rate), sway: Math.round(median(len.map(v => Math.abs(v - mid))) * 1.4826 / mid * 100),
+    ratio: +(median(use.map(b => b.out)) / median(use.map(b => b.in))).toFixed(1), rushed: len.length >= 4 && median(len.slice(-h)) < median(len.slice(0, h)) * .75 };
+}
+
 /** 画面を押した長さから、普段の呼吸を求める。最初の一回は様子見なので捨てる。 */
 export function paceFrom(breaths) {
   const use = breaths.length > 2 ? breaths.slice(1) : breaths;
   if (!use.length) return null;
-  const med = k => { const a = use.map(b => b[k]).sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
-  const p = { in: clamp(med('in'), .8, 12), out: clamp(med('out'), .8, 15) };
+  const med = k => median(use.map(b => b[k]));
+  const p = { in: clamp(med('in'), .8, 60), out: clamp(med('out'), .8, 90) };
   return { ...p, rate: 60 / (p.in + p.out) };
 }
 
