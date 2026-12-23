@@ -27,10 +27,10 @@
     <button id="sos" class="sos" type="button">いますぐ落ち着く</button>
     <button id="opt" class="round" type="button" aria-label="設定"><svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button>
   </header>
-  <fieldset id="ask" class="ask"><legend>いまの心の海は？</legend><div id="seas" class="seas"></div></fieldset>
-  <section id="answer" class="answer" aria-live="polite">
+  <fieldset id="ask" class="ask"><legend>いまの心の海は？</legend><p id="askhint">近いものを選ぶと、合う練習が出ます</p><div id="seas" class="seas"></div></fieldset>
+  <section id="answer" class="answer">
     <p id="why"></p>
-    <h2 id="name"></h2>
+    <h2 id="name" aria-live="polite"></h2>
     <p id="shape"></p>
     <div id="mins" class="chips" role="radiogroup" aria-label="長さ"></div>
     <div class="go">
@@ -54,32 +54,36 @@
   <a href="#log"><svg viewBox="0 0 24 24"><path d="M19.5 14.500A8 8 0 0 1 9.5 4.500a8 8 0 1 0 10 10z"/></svg>記録</a>
 </nav>
 
-<section id="session" hidden aria-label="練習中">
+<section id="session" hidden tabindex="-1" aria-label="練習中">
+  <button id="pad" type="button" hidden></button>
   <div class="cue"><p id="word"></p><p id="num" aria-hidden="true"></p><p id="line"></p></div>
   <p id="say" class="sr" aria-live="assertive"></p>
-  <button id="quit" class="round dock" type="button" aria-label="おわる"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-  <div class="dock tools">
+  <button id="quit" class="round dock" type="button" aria-label="練習を終える"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  <div class="tools">
     <p id="left"></p>
-    <div>
+    <div class="dock">
       <button id="sndbtn" class="round" type="button" aria-label="音を消す" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.5 9.500z"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
-      <button id="pause" class="big" type="button">とめる</button>
+      <button id="pause" class="big" type="button">一時停止</button>
       <button id="dimbtn" class="round" type="button" aria-label="画面を暗くする" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M19.5 14.500A8 8 0 0 1 9.5 4.500a8 8 0 1 0 10 10z"/></svg></button>
     </div>
   </div>
-  <button id="lost" class="ghost" type="button">一に戻る</button>
-  <button id="skip" class="ghost" type="button">写さずに始める</button>
+  <button id="ten" class="ghost" type="button" hidden>一に戻る</button>
+  <p id="spot" aria-hidden="true" hidden>ここを押す</p>
+  <button id="skip" type="button" hidden>測らずに始める</button>
 </section>
 
 <section id="done" hidden aria-label="おわり">
   <div class="top">
-    <h2 id="sum"></h2>
+    <svg class="moon" viewBox="-20 -20 40 40" aria-hidden="true"><circle r="15"/><g transform="rotate(-18)"><path id="moon"/></g></svg>
+    <h2 id="sum" tabindex="-1"></h2>
     <p id="sum2"></p>
-    <fieldset class="ask"><legend>いまの海は？</legend><div id="seas2" class="seas"></div></fieldset>
+    <fieldset class="ask"><legend>いまの心の海は？</legend><div id="seas2" class="seas"></div></fieldset>
   </div>
   <div class="bottom">
     <p id="change" aria-live="polite"></p>
-    <label class="note" for="note"><span>ひとこと（書かなくても大丈夫）</span><input id="note" type="text" maxlength="200" autocomplete="off" enterkeyhint="done"></label>
-    <button id="close" class="main" type="button">おわる</button>
+    <p id="care" aria-live="polite" hidden></p>
+    <label class="note" for="note"><span class="sr">ひとこと</span><input id="note" type="text" placeholder="ひとこと（なくてもかまいません）" maxlength="200" autocomplete="off" enterkeyhint="done"></label>
+    <button id="close" class="main" type="button">閉じる</button>
     <button id="again" class="ghost" type="button">もう一度</button>
   </div>
 </section>

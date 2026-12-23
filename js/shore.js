@@ -5,10 +5,10 @@ const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 const P = (sandA, sandB, wet, shallow, mid, deep, foam, glow, sky, relief) =>
   ({ sandA: hex(sandA), sandB: hex(sandB), wet: hex(wet), shallow: hex(shallow), mid: hex(mid), deep: hex(deep), foam: hex(foam), glow: hex(glow), sky: hex(sky), relief });
 export const SCENES = {
-  dawn: P('#f6d9c4', '#eec3a8', '#b98a78', '#9fd3c7', '#3f9aa0', '#0f4f63', '#fffaf4', '#000000', '#ffd9cf', .9),
+  dawn: P('#f5e0cf', '#e6cbb6', '#a08a86', '#a6d3ca', '#3f9aa0', '#0f4f63', '#fffaf4', '#000000', '#ffe2da', .7),
   day:  P('#f4e7cd', '#ead6b1', '#b89b73', '#8fe0d2', '#1fa3ae', '#045a73', '#ffffff', '#000000', '#dff4f4', .55),
-  dusk: P('#efb491', '#dd8d6c', '#8f4f48', '#c79a8c', '#45707f', '#152f47', '#ffeadb', '#000000', '#ffb48f', 1.2),
-  night:P('#2c3a4b', '#212d3d', '#121c2a', '#1d4a58', '#0c2c3f', '#04121f', '#5f8c9b', '#1fa9bf', '#5b7fa0', .8),
+  dusk: P('#efc3a0', '#d3a084', '#6c6470', '#b5b9b8', '#4a7386', '#152f47', '#fff0e2', '#000000', '#ffc9a6', .9),
+  night:P('#2c3a4b', '#212d3d', '#121c2a', '#1d4a58', '#0c2c3f', '#04121f', '#9db4bf', '#1fa9bf', '#5b7fa0', .8),
 };
 const KEYS = ['sandA', 'sandB', 'wet', 'shallow', 'mid', 'deep', 'foam', 'glow', 'sky'];
 
@@ -28,40 +28,43 @@ void main(){vec2 u=gl_FragCoord.xy/S;vec2 w=u+.035*vec2(fbm(u,5.,0.),fbm(u,5.,9.
  gl_FragColor=vec4(fbm(u,4.,0.),vor(w,11.),h1(gl_FragCoord.xy)*.5+.5*vn(u*256.,256.),fbm(u,14.,3.));}`;
 
 const FS = `precision highp float;
-uniform vec2 R;uniform float T,E,W,rough,foamy,relief,quiet;uniform sampler2D N;uniform vec3 tap[3];
+uniform vec2 R;uniform float T,E,W,rough,foamy,relief,quiet,flow,hush,ph,pw;uniform sampler2D N;uniform vec3 tap[3];
 uniform vec3 sandA,sandB,wet,shallow,mid,deep,foam,glow,sky;
-float lobes(float x){
+float lobes(float x,float p){
  float w=texture2D(N,vec2(x*.31+.07,.37)).r-.5;
- float a=abs(sin(x*4.3+1.25+w*3.+T*.021));
- float b=abs(sin(x*11.3+2.2-w*5.+T*.034));
+ float a=abs(sin(x*4.3+1.25+w*3.+p));
+ float b=abs(sin(x*11.3+2.2-w*5.+p*1.6));
  float n=texture2D(N,vec2(x*.9+T*.004,.71)).a-.5;
  return (sqrt(a+.03)-.78)*(.052+.02*rough)+(sqrt(b+.05)-.78)*(.020+.026*rough)+n*(.018+.06*rough);
 }
 void main(){
  vec2 q=gl_FragCoord.xy/R.y;float px=1./R.y;
- float L=lobes(q.x),Li=L*mix(1.,.3,smoothstep(.02,.24,E-q.y)),e=E+Li,d=e-q.y;
+ float L=lobes(q.x,ph),Li=L*mix(1.,.3,smoothstep(.02,.24,E-q.y)),e=E+Li,d=e-q.y;
  vec4 n0=texture2D(N,q*.62),n1=texture2D(N,q*2.6+.31);
+ vec3 c=vec3(0.);
+ if(d<=0.){
  // 砂
- vec2 o=vec2(.004,.007),sq=q+.02*n0.ra;float hA=texture2D(N,sq*1.7).a+.7*texture2D(N,sq*vec2(1.1,3.1)+.2).r;
- float hB=texture2D(N,(sq+o)*1.7).a+.7*texture2D(N,(sq+o)*vec2(1.1,3.1)+.2).r;
- float lit=clamp((hB-hA)*relief*.8,-.09,.09);
+ vec2 o=vec2(.004,.007),sq=q+.02*n0.ra;float hA=.45*texture2D(N,sq*vec2(1.3,4.2)).a+.8*texture2D(N,sq*vec2(.5,2.3)+.2).r;
+ float hB=.45*texture2D(N,(sq+o)*vec2(1.3,4.2)).a+.8*texture2D(N,(sq+o)*vec2(.5,2.3)+.2).r;
+ float lit=clamp((hB-hA)*relief*.6,-.04,.04)*(1.-.75*smoothstep(-.02,.02,W+L*.86-q.y));
  float g=texture2D(N,q*2.1).b-.5;
  vec3 sand=mix(sandB,sandA,smoothstep(.1,.95,q.y+(n0.r-.5)*.35));
  sand*=1.+lit+g*.15;
  float speck=smoothstep(.86,.9,texture2D(N,q*.93+.13).b)*smoothstep(.52,.6,n0.a);
  sand*=1.-speck*.28;
  // 濡れた砂と、前の波が残した泡の跡
- float we=W+L*.86+.004*(n1.a-.5),wd=we-q.y;
+ float Lw=lobes(q.x,pw),we=W+Lw*.86+.004*(n1.a-.5),wd=we-q.y;
  float wetm=smoothstep(-.004,.02,wd);
  float near=exp(-max(-d,0.)*7.);
  vec3 ws=mix(wet,sand*wet*1.6,.40)*(1.+g*.06);
- ws=mix(ws,sky,(.10+.30*near)*smoothstep(.25,.75,n0.r+.12*sin(q.y*30.+n0.a*9.)));
- vec3 c=mix(sand,ws,wetm*(.38+.42*near));
+ float film=exp(-max(-d,0.)*mix(26.,7.,max(-flow,0.)))*(.25+.75*max(-flow,0.));
+ ws=mix(ws,sky,.10+.62*film*(.72+.28*smoothstep(.35,.65,texture2D(N,q*vec2(.7,3.6)).r)));
+ c=mix(sand,ws,wetm*(.52+.28*near));
  float trace=(1.-smoothstep(.0,.007,abs(wd-.003)))*smoothstep(.40,.62,n1.a+.25*n1.g);
- c=mix(c,foam,trace*.55*smoothstep(-.01,-.06,d));
+ c=mix(c,foam,trace*.40*smoothstep(-.01,-.06,d));
  // 波の先が砂へ落とす影
- c*=1.-.34*smoothstep(-.018,-.001,d)*step(d,0.);
- if(d>0.){
+ c*=1.-.13*smoothstep(-.007,-.001,d);
+ }else{
   vec2 f=vec2(q.x,q.y-E*.82-L*.35);
   vec2 wob=vec2(texture2D(N,f*1.3+vec2(T*.010,T*.006)).a,texture2D(N,f*1.3-vec2(T*.008,T*.011)).a)-.5;
   // 浅瀬は底の砂が透ける
@@ -73,32 +76,33 @@ void main(){
   // 底でゆれる光の網
   float k1=texture2D(N,f*1.25+wob*.10+vec2(T*.007,-T*.004)).g,k2=texture2D(N,f*1.55-wob*.12-vec2(T*.006,T*.005)+.4).g;
   float ca=(1.-smoothstep(.0,.20,k1))*(1.-smoothstep(.0,.34,k2));
-  c+=(foam*.55+sky*.2)*ca*.55*exp(-d*4.2)*smoothstep(.0,.05,d);
+  c+=(foam*.55+sky*.2)*ca*(.50+.12*hush)*exp(-d*(4.2-1.2*hush))*smoothstep(.0,.05,d);
   // 沖のうねり
   float sw=sin((q.y-e*.35)*24.+(n0.r-.5)*9.+q.x*2.-T*.42);
   float amp=(.05+.10*rough)*smoothstep(.06,.4,d);
   c*=1.+sw*amp;c+=sky*pow(max(0.,sw),6.)*amp*.55*smoothstep(.42,.7,texture2D(N,q*vec2(2.,7.)+T*.006).a);
   // 泡。先端は濃く、うしろほど網目になってほどける
-  float v1=texture2D(N,f*1.55+wob*.06).g,v2=texture2D(N,f*vec2(4.3,3.8)+wob*.08+.5).g,v3=texture2D(N,f*9.1+.23).g;
+  float pull=max(-flow,0.);vec2 fs=vec2(f.x,f.y+min(d,.20)*.45*pull);
+  float v1=texture2D(N,fs*1.55+wob*.06).g,v2=texture2D(N,fs*vec2(4.3,3.8)+wob*.08+.5).g,v3=texture2D(N,fs*9.1+.23).g;
   float lace=v1*.52+v2*.30+v3*.18;
-  float th=.50*exp(-d*24.)+(.075+.23*foamy)*exp(-d*(6.2-2.6*foamy))*(.55+.9*n0.a)+rough*.05*exp(-d*2.);
+  float th=(.50*exp(-d*24.)*(1.-.62*pull)+(.075+.23*foamy)*exp(-d*(6.2-2.6*foamy))*(.55+.9*n0.a))*(1.-.62*hush)+rough*.05*exp(-d*2.);
   float fo=(1.-smoothstep(th-.09,th+.05,lace))*smoothstep(.055,.15,th);
   float rim=smoothstep(0.,px*1.5,d)*(1.-smoothstep(.005,.013+.018*n1.a,d));
   // 沖から来る次の波頭
-  float d2=d-(.30+.05*sin(T*.11)+(n0.a-.5)*.10);
+  float d2=d-(.13+.34*E+.05*sin(T*.11)+(n0.a-.5)*.10);
   float cr=smoothstep(-.004,.0,d2)*exp(-max(d2,0.)*34.);
   fo=max(fo,cr*(1.-smoothstep(.16+.3*rough,.30+.45*rough,lace))*(.35+.65*rough));
   float cap=smoothstep(.72,.80,texture2D(N,q*vec2(1.7,3.4)+vec2(T*.004,-T*.012)).a+rough*.13)*rough;
   fo=max(fo,cap*(1.-smoothstep(.10,.4,lace))*.8);
   fo=max(fo,rim);
   // 文字や操作が載るところは、泡を引かせて深い色に
-  float z=1.-smoothstep(quiet-.05,quiet+.035,q.y+(n0.a-.5)*.03);fo*=1.-z;c=mix(c,mix(deep,mid,.16),z*.62);
+  float z=1.-smoothstep(quiet-.05,quiet+.035,q.y+(n0.a-.5)*.03);fo*=1.-z;c=mix(c,mix(deep,mid,.10),z*.82);
   float shade=.90+.16*texture2D(N,f*4.+.2).a;
-  c*=1.-.16*(1.-smoothstep(th-.02,th+.13,lace))*(1.-fo)*smoothstep(.06,.18,th);
+  c*=1.-.05*(1.-smoothstep(th-.02,th+.13,lace))*(1.-fo)*smoothstep(.06,.18,th);
   c=mix(c,foam*shade,fo*(.60+.36*exp(-d*7.)));
   // 夜光虫
   float sp=pow(texture2D(N,f*1.9+.17).b,9.)*(.5+.5*sin(T*1.7+n1.r*60.));
-  c+=glow*(fo*(.04+.20*exp(-d*26.)+.13*exp(-d*7.)*smoothstep(.35,.7,n1.a))+sp*1.6*exp(-d*3.4)*(1.-z)+.12*exp(-d*7.))*(.4+.6*foamy);
+  c+=glow*(fo*.55*exp(-d*30.)*max(flow,0.)+rim*.30+sp*(1.6+1.6*hush)*exp(-d*3.4)*(1.-z)+.10*exp(-d*7.))*(.4+.6*foamy);
  }
  for(int i=0;i<3;i++){float a=tap[i].z;if(a<2.4){float r=length(q-tap[i].xy);
   float ring=(1.-smoothstep(0.,.012+a*.006,abs(r-a*.11)))*exp(-a*1.9);c+=(sky*.5+glow*.6)*ring*(d>0.?1.:.12);}}
@@ -110,9 +114,9 @@ const TEX = 512;
 
 export function createShore(canvas) {
   const target = { lo: .40, hi: .47, level: 0, rough: .35, quiet: 0, scene: 'day', still: false };
-  const cur = { lo: .40, hi: .47, rough: .35, quiet: 0, foamy: .5, wet: .5, pal: null, relief: .5 };
+  const cur = { lo: .40, hi: .47, rough: .35, quiet: 0, foamy: .5, flow: 0, hush: 0, ph: 0, pw: 0, wet: .5, pal: null, relief: .5 };
   const taps = [[0, 0, 9], [0, 0, 9], [0, 0, 9]]; let tapN = 0;
-  let last = 0, T = 40, prevEdge = .4, scale = 1, sum = 0, count = 0, before = 0, settled = false, dead = false;
+  let last = 0, T = 40, prevEdge = .4, scale = 1, sum = 0, count = 0, before = 0, base = 0, dead = false;
   const opts = { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' };
   let gl = null, prog, loc;
   try { gl = canvas.getContext('webgl', opts); } catch { /* 2Dで描く */ }
@@ -144,7 +148,7 @@ export function createShore(canvas) {
     gl.bindTexture(gl.TEXTURE_2D, tex); gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     prog = compile(VS, FS); gl.useProgram(prog);
-    loc = Object.fromEntries(['R', 'T', 'E', 'W', 'rough', 'foamy', 'relief', 'quiet', 'tap', ...KEYS].map(k => [k, gl.getUniformLocation(prog, k)]));
+    loc = Object.fromEntries(['R', 'T', 'E', 'W', 'rough', 'foamy', 'relief', 'quiet', 'flow', 'hush', 'ph', 'pw', 'tap', ...KEYS].map(k => [k, gl.getUniformLocation(prog, k)]));
   }
   if (gl) {
     try { setup(); } catch (err) { console.warn(err.message); gl = null; }
@@ -192,7 +196,13 @@ export function createShore(canvas) {
       // 寄せる波は泡立ち、止まると静かにほどける
       const f = v > .004 ? Math.min(1, .45 + v * 6) : v < -.004 ? .38 : .16;
       cur.foamy += (f - cur.foamy) * (1 - Math.exp(-dt * (v > .004 ? 1.6 : .5)));
+      const slow = Math.abs(v) < .012 && cur.hi - cur.lo > .2;
+      if (!slow) cur.flow += ((cur.hi - cur.lo > .2 ? Math.sign(v) : Math.max(-1, Math.min(1, v * 10))) - cur.flow) * (1 - Math.exp(-dt * 1.8));
+      cur.hush += ((slow ? 1 : 0) - cur.hush) * (1 - Math.exp(-dt * (slow ? 1.1 : 2.6)));
+      if (!target.still) cur.ph += dt * .016 + Math.max(0, -v) * dt * 2.6;   // 引くたびに、次の波の形が変わる
+      const pushed = E + .004 > cur.wet - dt * .011;
       cur.wet = Math.max(E + .004, cur.wet - dt * .011);
+      if (pushed) cur.pw += (cur.ph - cur.pw) * (1 - Math.exp(-dt * 2));
       for (const t of taps) t[2] = Math.min(9, t[2] + dt);
       size();
       if (!gl) { flat(E); return; }
@@ -201,17 +211,18 @@ export function createShore(canvas) {
       gl.uniform2f(loc.R, canvas.width, canvas.height);
       gl.uniform1f(loc.T, T); gl.uniform1f(loc.E, E); gl.uniform1f(loc.W, cur.wet);
       gl.uniform1f(loc.rough, cur.rough); gl.uniform1f(loc.foamy, cur.foamy); gl.uniform1f(loc.relief, cur.relief); gl.uniform1f(loc.quiet, cur.quiet - .06);
+      for (const n of ['flow', 'hush', 'ph', 'pw']) gl.uniform1f(loc[n], cur[n]);
       gl.uniform3fv(loc.tap, taps.flat());
       for (const n of KEYS) gl.uniform3fv(loc[n], cur.pal[n]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       // 重い端末では解像度を下げる。下げても速くならなければ（省電力の30fpsなど）元に戻す
-      if (!settled && gap > 0 && gap < 250 && ++count > 20) {
+      if (gap > 0 && gap < 250 && ++count > 20) {
         sum += gap;
         if (count === 80) {
           const avg = sum / 60; count = 0; sum = 0;
-          if (before && avg > before * .9) { scale = Math.min(1, scale / .75); settled = true; }
-          else if (avg > 24 && scale > .5) { before = avg; scale *= .75; }
-          else settled = true;
+          if (before && avg > before * .9) { scale = Math.min(1, scale / .75); base = avg; before = 0; }
+          else if (avg > Math.max(20, base * 1.25) && scale > .5) { before = avg; scale *= .75; }
+          else { before = 0; if (!base || avg < base) base = avg; }
         }
       }
     },

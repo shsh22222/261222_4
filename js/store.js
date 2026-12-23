@@ -1,11 +1,12 @@
 // 記録と設定。この端末の中だけに保存し、どこにも送らない。
+import { ownSteps } from './engine.js';
 const KEY = 'nagisa.v1';
 const blank = () => ({
   v: 1,
   log: [],            // {at, id, name, sec, breaths, before, after, note, count}
-  custom: [],         // {id, name, steps:[4,0,6,0]}
+  custom: [],         // {id, name, steps:[4,0,6,0]} 秒はすべて整数
   course: [],         // 終えた日の番号
-  pace: null,         // {in, out, rate, at}
+  pace: null,         // {in, out, rate}
   set: {
     scene: 'auto', count: true, warm: false, holds: true, haptic: true, listen: false, bell: true,
     voice: 'guide',   // off | guide | all
@@ -34,15 +35,18 @@ export function normalize(raw) {
         ...(e.count && Number.isFinite(e.count.ok) ? { count: { ok: num(e.count.ok, 0), all: num(e.count.all, 0), back: num(e.count.back, 0) } } : {}),
       })),
     custom: (Array.isArray(raw.custom) ? raw.custom : [])
-      .filter(c => c && Array.isArray(c.steps) && c.steps.length === 4 && c.steps.every(Number.isFinite) && c.steps[0] >= 1 && c.steps[2] >= 1)
-      .map(c => ({ id: String(c.id).replace(/[^\w-]/g, ''), name: String(c.name || 'じぶんの呼吸').slice(0, 20), steps: c.steps.map(x => Math.min(20, Math.max(0, x))) })),
+      .filter(c => c && Array.isArray(c.steps) && c.steps.length === 4 && c.steps.every(Number.isFinite) && c.steps[0] > 0 && c.steps[2] > 0)
+      .map(c => ({ id: String(c.id).replace(/[^\w-]/g, ''), name: String(c.name || 'じぶんの呼吸').slice(0, 20), steps: ownSteps(c.steps) })),
     course: (Array.isArray(raw.course) ? raw.course : []).filter(n => Number.isInteger(n) && n >= 0 && n < 7),
-    pace: raw.pace && Number.isFinite(raw.pace.in) && Number.isFinite(raw.pace.out) ? raw.pace : null,
+    pace: raw.pace && raw.pace.in > 0 && raw.pace.out > 0 && Number.isFinite(raw.pace.in + raw.pace.out) ? { in: raw.pace.in, out: raw.pace.out, rate: +(60 / (raw.pace.in + raw.pace.out)).toFixed(1) } : null,
     set: { ...b.set, ...Object.fromEntries(Object.entries(s).filter(([k, v]) => k in b.set && typeof v === typeof b.set[k])),
+      scene: ['auto', 'dawn', 'day', 'dusk', 'night'].includes(s.scene) ? s.scene : b.set.scene, voice: ['off', 'guide', 'all'].includes(s.voice) ? s.voice : b.set.voice,
       mix: Object.fromEntries(Object.entries(b.set.mix).map(([k, d]) => [k, Math.min(1, Math.max(0, num(s.mix?.[k], d)))])) },
     min: raw.min && typeof raw.min === 'object' ? raw.min : {},
   };
 }
+// 同じ端末の別の画面（ブラウザとホーム画面のアプリなど）が書いたら、次に読みなおす
+globalThis.addEventListener?.('storage', e => { if (e.key === KEY || e.key === null) mem = null; });
 export const state = () => mem ??= normalize(read());
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state())); return true; } catch { return false; }

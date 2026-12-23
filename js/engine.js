@@ -8,6 +8,15 @@ export const ease = u => .5 - .5 * Math.cos(Math.PI * clamp(u, 0, 1));
 
 export const LEAD = 4;   // はじめの準備（秒）
 export const TAIL = 6;   // おわりの余韻（秒）
+export const FULL = 300; // 一日にこれだけ練習すると満月（秒）
+
+/** じぶんの呼吸で選べる秒数 [吸う, 止める, 吐く, 止める]。ひと呼吸は20秒まで。 */
+export const OWN = { min: [2, 0, 3, 0], max: [8, 7, 10, 4], cycle: 20 };
+export function ownSteps(v) {
+  const s = OWN.min.map((lo, i) => Math.round(clamp(v[i], lo, OWN.max[i])));
+  while (s.reduce((a, b) => a + b, 0) > OWN.cycle) s[s[1] >= s[3] ? 1 : 3]--;   // 長すぎる分は、止める時間から減らす
+  return s;
+}
 
 export const cycleOf = steps => steps.reduce((s, p) => s + p.sec, 0);
 export const rateOf = steps => 60 / cycleOf(steps);
@@ -23,6 +32,7 @@ export const withoutHolds = steps => steps.filter(p => p.k !== 'hold' && p.k !==
 function stretch(steps, u, pace) {
   const e = ease(u), whole = (v, sec) => Math.min(sec, Math.max(1, Math.round(v)));
   if (pace) {
+    pace = { in: Math.max(2, pace.in), out: Math.max(2, pace.out) };   // 速すぎる呼吸を、そのまま続けさせない
     const ins = steps.filter(p => p.k === 'in'), inSum = cycleOf(ins);
     const outSum = steps.filter(p => p.k === 'out').reduce((s, p) => s + p.sec, 0);
     return steps.map(p => {
@@ -98,11 +108,12 @@ export function segAt(segs, t, hint = 0) {
 }
 export const progress = (s, t) => clamp((t - s.t0) / Math.max(.001, s.t1 - s.t0), 0, 1);
 export const levelAt = (s, t) => lerp(s.from, s.to, ease(progress(s, t)));
-/** 残りの秒数。4.5秒なら、はじめの「4」だけを1.5秒出して、あとは1秒ずつ下げる。 */
-export const countAt = (s, t) => clamp(Math.ceil(s.t1 - t - 1e-6), 1, Math.max(1, Math.floor(s.t1 - s.t0 + 1e-6)));
+/** 残りの秒数。区間はどれも整数秒なので、数字は必ず1秒に1つ下がる。 */
+export const countAt = (s, t) => clamp(Math.ceil(s.t1 - t - 1e-6), 1, Math.max(1, Math.round(s.t1 - s.t0)));
 
-/** 案内文を、長さに応じて瞑想時間に割りつける。lines: [文, 余白の重み] */
-export function placeLines(lines, minutes, lead = LEAD) {
+/** 案内文を、長さに応じて瞑想時間に割りつける。lines: [文, 余白の重み, 何分から, 何分まで] */
+export function placeLines(all, minutes, lead = LEAD) {
+  const lines = all.filter(l => minutes >= (l[2] ?? 0) && minutes <= (l[3] ?? 99));
   const total = minutes * 60 - 12;
   const read = lines.map(([s]) => 2.5 + s.length * .19);          // 読み上げにかかる目安
   const rest = Math.max(0, total - read.reduce((a, b) => a + b, 0));
@@ -124,13 +135,12 @@ export function paceFrom(breaths) {
   return { ...p, rate: 60 / (p.in + p.out) };
 }
 
-/** 数息観のふりかえり。taps: 'tap' | 'ten' | 'lost' の列 */
+/** 息を数えるふりかえり。events: 'tap'（ふれた）| 'ten'（長押し＝一に戻る）の列。九回ふれてからの長押しだけが「十まで」 */
 export function scoreCounting(events) {
   const sets = []; let n = 0;
   for (const e of events) {
     if (e === 'tap') n++;
-    else if (e === 'ten') { sets.push({ n: n + 1, ok: n === 9, back: false }); n = 0; }
-    else { sets.push({ n, ok: false, back: true }); n = 0; }
+    else { sets.push({ n, ok: n === 9, back: n !== 9 }); n = 0; }
   }
   return { sets, ok: sets.filter(s => s.ok).length, back: sets.filter(s => s.back).length, rest: n };
 }

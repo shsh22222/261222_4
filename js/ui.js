@@ -32,10 +32,18 @@ export const minChips = (name, mins, value) => mins.map(m => `<label>${m}分<inp
 
 let timer = 0;
 export function toast(text, label, act) {
-  const t = $('toast'); t.textContent = text;
-  if (label) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { t.classList.remove('on'); act(); }; t.append(b); }
+  // 設定などの紙が開いているあいだは、その中に出す。外に出すと紙の裏に隠れる
+  const t = $('toast'); (document.querySelector('dialog[open]') ?? document.body).append(t); t.textContent = '';
+  const m = document.createElement('span'); t.append(m); setTimeout(() => { m.textContent = text; }, 60);   // あとから入れると、読み上げ機能が気づく
+  if (label) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { b.remove(); t.classList.remove('on'); act(); }; t.append(b); }
   t.classList.add('on'); clearTimeout(timer); timer = setTimeout(() => t.classList.remove('on'), label ? 6000 : 3200);
 }
 export const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** 実際に座った長さを、言葉で */
-export const span = s => s < 55 ? `${Math.round(s)}秒` : `${Math.max(1, Math.round(s / 60))}分`;
+export const span = s => {
+  if (s < 55) return `${Math.round(s)}秒`;
+  const m = Math.max(1, Math.round(s / 60)); if (s >= 600 || Math.abs(s - m * 60) <= 8) return `${m}分`;
+  return `${Math.floor(s / 60)}分${Math.round(s % 60)}秒`;
+};
+/** 画面や一覧が変わったとき、読み上げ機能やキーボードの現在位置をそこへ移す */
+export const land = e => { if (!e) return; if (!e.matches('button,a,input')) e.tabIndex = -1; e.focus({ preventScroll: true }); };
